@@ -1,0 +1,49 @@
+/// The picture that goes with a link to the repository, 1280 by 640. `just share` takes it.
+namespace card
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { show() } }
+
+fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.tasks.Tasks } {
+    try {
+        let (html, _) = draw(dream.remember(std.sys.Fs.read_text("gpt/dream.txt")?)?)?
+        std.sys.Stdio.write_out(html)?
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("can't read gpt/dream.txt or write the page"); 1 } }
+}
+
+fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
+    let end = m.letters.len()
+    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "" }
+    b.think()
+    let n = (m.p.len() + dream.WIDE - 1) / dream.WIDE
+    let heart = dream.belts(n, { y => dream.heart(y) }, 430.0, 0.62)
+    page.write("blood-spring") { p =>
+        p.css(dream.LOOK)
+        p.css(LOOK)
+        p.css(m.alphabet())
+        p.css(b.names)
+        p.css(b.css)
+        for k in 0..11u64 { p.css(".strip:nth-child(11n+$k){--tone:${20 + (k * 7) % 17}%}") }
+        p.div(".card") { p =>
+            p.div(".room") { p => for i in 0..n { p.tag("p.strip[style=transform:${heart[i].css()}]") { p => dream.numbers(mut p, m, i) } } }
+            p.put("h1", "blood-spring")
+            p.put("h2", "A GPT that runs in CSS.")
+            p.put("h3", "Not a drop of JavaScript.")
+            p.tag("p.dream[style=--warm:.6;--seed:31;--go:1;${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }}]") { p =>
+                p.put("em", "fn ")
+                for t in 0..m.shape.places { p.html("<i class=\"p$t\"><b>") }
+                for _ in 0..m.shape.places { p.html("</b></i>") }
+            }
+        }
+    }?
+}
+
+const LOOK: str = "
+.card { position: relative; width: 1280px; height: 640px; overflow: hidden; perspective: 1500px; background: radial-gradient(closest-side at 28% 50%, #3a0d16, #0d0306) }
+.card .room { left: 320px; top: 318px; animation: none; transform: scale3d(1.12, 1.12, 1.12) rotateX(-4deg) rotateY(18deg) }
+.card .strip { will-change: auto }
+h1, h2, h3 { position: absolute; left: 640px; margin: 0; font: 400 104px/1 ui-serif, Georgia, serif; white-space: nowrap }
+h1 { top: 138px } h2 { top: 282px; font-size: 54px } h3 { top: 354px; font-size: 54px; color: #ff8d7a }
+.card .dream { position: absolute; left: 640px; top: 462px; margin: 0; font-size: 34px }
+.card b::before { animation: none }
+"

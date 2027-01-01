@@ -69,6 +69,7 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
     let deal = deck.ms.to_f64() / 1000.0
 
     page.write("blood-spring, a teaser") { p =>
+        p.icon(dream.ICON, "icon.png")
         p.css(dream.LOOK)
         p.css(LOOK)
         p.css(m.alphabet())

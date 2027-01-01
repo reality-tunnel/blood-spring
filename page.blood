@@ -103,6 +103,12 @@ pub fn Page.html(mut p: Page, html: str) { p.body.push(html) }
 /// Rules for the style sheet, as CSS.
 pub fn Page.css(mut p: Page, css: str) { p.css.push(css); p.css.push("\n") }
 
+/// The little picture in the tab, as SVG, and the address of a PNG for phones that keep the page.
+pub fn Page.icon(mut p: Page, svg: str, png: str) {
+    let inside = picture(svg)
+    p.head.push("<link rel=\"icon\" href=\"${inside[5..inside.len() - 2]}\">\n<link rel=\"apple-touch-icon\" href=\"$png\">\n")
+}
+
 /// How a link to the page looks elsewhere: a sentence and a picture, both addresses in full.
 pub fn Page.share(mut p: Page, text: str, url: str, picture: str) {
     for (name, value) in [("og:title", p.title.clone()), ("og:description", text.clone()), ("og:type", "website"), ("og:url", url.clone()), ("og:image", picture.clone())] { p.head.push("<meta property=\"$name\" content=\"${escaped(value)}\">\n") }
