@@ -138,5 +138,21 @@ test "an image is one SVG with the page in it" {
 }
 
 test "a choice can have any text" {
-    assert plain("Very calm") == "very-calm" && plain("x2!") == "x2-" && chosen("Very calm") == ".very-calm, :root:has(#very-calm:checked)" && chosen("") == ":root"
+    assert plain("Very calm") == "very-calm" && plain("x2!") == "x2-" && plain("2 Fast") == "n2-fast" && chosen("Very calm") == ".very-calm, :root:has(#very-calm:checked)" && chosen("") == ":root"
+}
+
+fn springs_for(opens: [str], closes: [str]) -> str {
+    let p = Page { title: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    p.choice("feel", ["Calm", "2 Fast"])
+    p.choice("colour", ["Red", "Blue"])
+    for x in opens { p.opens(x, "pull: 9; drag: 9") }
+    for x in closes { p.closes(x, "pull: 9; drag: 9") }
+    p.both_ways() catch { Broken { why } => return why }
+    "fine"
+}
+
+test "every choice has springs for both ways, or the page is refused" {
+    assert springs_for(["calm", "2 fast"], ["calm", "2 fast"]) == "fine" && springs_for([""], [""]) == "fine" && springs_for(["calm", "2 fast"], [""]) == "fine" && springs_for(["", "calm"], [""]) == "fine"
+    assert springs_for(["calm", "2 fast"], ["calm"]).starts_with("`n2-fast` has no springs for one way: it needs p.closes")
+    assert springs_for(["calm"], ["calm"]).contains("`n2-fast`") && springs_for(["calm"], [""]).contains("p.opens") && springs_for(["some-class"], ["other"]).contains("`other`")
 }
