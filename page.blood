@@ -9,7 +9,7 @@
 namespace page
 
 pub struct Page {
-    title: str, css: str, body: str
+    title: str, head: str, css: str, body: str
     /// The scene as text, for the compiler and for whoever wants to check it.
     scene: str, feels: str
     /// For whom there are springs on the way there and back, and what can be chosen together.
@@ -102,6 +102,12 @@ pub fn Page.html(mut p: Page, html: str) { p.body.push(html) }
 
 /// Rules for the style sheet, as CSS.
 pub fn Page.css(mut p: Page, css: str) { p.css.push(css); p.css.push("\n") }
+
+/// How a link to the page looks elsewhere: a sentence and a picture, both addresses in full.
+pub fn Page.share(mut p: Page, text: str, url: str, picture: str) {
+    for (name, value) in [("og:title", p.title.clone()), ("og:description", text.clone()), ("og:type", "website"), ("og:url", url.clone()), ("og:image", picture.clone())] { p.head.push("<meta property=\"$name\" content=\"${escaped(value)}\">\n") }
+    p.head.push("<meta name=\"description\" content=\"${escaped(text)}\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
+}
 
 /// A switch with one text for each way. A scene after it is open while it is on.
 pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) {
@@ -241,7 +247,7 @@ fn Page.both_ways(p: Page) fails { Broken } {
 
 /// The whole page as HTML, and its scene as text.
 pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
-    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     let moves = ""
@@ -253,7 +259,7 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
             spring.TooHard { why } => fail spring.TooHard { why }
         }
     }
-    let html = "<!doctype html>\n<html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${escaped(p.title)}</title>\n<style>\n$moves${p.css}</style>\n${p.body}\n"
+    let html = "<!doctype html>\n<html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${escaped(p.title)}</title>\n${p.head}<style>\n$moves${p.css}</style>\n${p.body}\n"
     (html, p.scene)
 }
 
@@ -262,7 +268,7 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
 /// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
 /// its own size, WebKit puts such HTML in the wrong place.
 pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"

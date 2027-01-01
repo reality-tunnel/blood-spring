@@ -6,7 +6,7 @@ That's not a GIF up there. It's a GPT, running in the CSS of an SVG, in this REA
 
 blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/blood) and spits out a single HTML file with not a drop of JavaScript: real spring physics, a working GPT, all in CSS.
 
-**[dream](demo/dream.html)** is the big version of that GPT. It was trained on 41,000 Blood functions, including the ones it's built from, and makes up new ones while its heart beats. The heart is the model: all 18,496 parameters. Actual output:
+**[dream](https://reality-tunnel.github.io/blood-spring/)** is the big version of that GPT. It was trained on 41,000 Blood functions, including the ones it's built from, and makes up new ones while its heart beats. The heart is the model: all 18,496 parameters. Actual output:
 
 ```
 fn recode(value: str) -> str
@@ -14,11 +14,9 @@ fn herr_noted(s: str) -> str
 fn pp_refails_cont(ha: str) -> u64
 ```
 
-**[cards](demo/cards.html)** is a deck of cards on springs. Change your mind halfway and it keeps its speed, which plain CSS transitions can't do.
+**[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** is a deck of cards on springs. Change your mind halfway and it keeps its speed, which plain CSS transitions can't do.
 
-**[trailer](demo/trailer.html)** is thirty seconds of both. Not a video, just another HTML file.
-
-GitHub shows HTML files as code, so download one and open it, or clone the repo.
+**[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)** is thirty seconds of both. Not a video, just another HTML file.
 
 ## Write a page
 
