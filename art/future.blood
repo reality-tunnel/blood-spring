@@ -1,11 +1,37 @@
-/// A profile as GitHub might draw it one day: the contribution graph says welcome and then looks at you,
-/// and below it a pull request wants to merge your reality.
+/// A profile as GitHub might draw it one day: the contribution graph says welcome, turns into an eye, and
+/// the eye runs the checks of a pull request that wants to merge your reality.
+///
+///     ./makefuture top wide moving > top.svg       or `button` or `signal`, `phone`, `still`
+///
+/// It comes in slices, because a link in a README is a whole picture.
 namespace future
 
-const WIDE: u64 = 53
-const PITCH: f64 = 15.6
-/// Seconds for both pictures of the graph.
-const ROUND: f64 = 12.0
+// The words. Each has to fit the place it has in both drawings.
+const ABOVE: str = "∞ contributions in this reality"
+const LESS: str = "less real"
+const MORE: str = "more real"
+const TITLE: str = "Merge your reality into mine"
+const NUMBER: str = "#∞"
+const FROM: str = "your-reality"
+const WAITING: str = "Some checks haven't completed yet"
+const PASSED: str = "All checks have passed"
+const COUNT: str = "3 successful checks"
+/// `@` is where Workday's sign stands.
+const CHECKS: [(str, str); 3] = [("day", "MCP Interfaces at @Workday"), ("night", "A GPT in pure CSS"), ("else", "TODO")]
+const BUTTON: str = "Merge realities"
+const SIGNAL: str = "or send a signal:"
+const HANDLE: str = "@vibdev on X"
+
+/// Seconds for one round, when the eye opens and when it closes, and how much later each cell is for
+/// each cell of distance from the middle.
+const ROUND: f64 = 14.0
+const OPENS: f64 = 2.0
+const CLOSES: f64 = 9.5
+const LATER: f64 = 0.055
+/// When the eye sends its pulse down the wire, and when it has reached the last check.
+const SENDS: f64 = 3.3
+const ARRIVES: f64 = 5.1
+
 const WORD: [[str; 7]; 8] = [
     ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"]
     ["#####", "#....", "#....", "####.", "#....", "#....", "#####"]
@@ -17,124 +43,234 @@ const WORD: [[str; 7]; 8] = [
     ["#....", "#....", "#....", "#....", "#....", ".....", "#...."]
 ]
 /// What a cell can be: GitHub's own greens from nothing to much, and the eye of Reality Tunnel.
-const TONES: [str; 8] = ["#151b23", "#033a16", "#196c2e", "#56f288", "#fff3cf", "#ff8a4c", "#3a1766", "#bf3078"]
+const TONES: [str; 9] = ["#151b23", "#033a16", "#196c2e", "#56f288", "#fff3cf", "#ff8a4c", "#3a1766", "#bf3078", "#1d0b38"]
 
-const SANS: str = "'Mona Sans',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
-const MONO: str = "'Monaspace Neon',ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace"
+const SANS: str = "-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
+const MONO: str = "ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace"
+
+/// The two drawings: for a wide page, and for a phone, where everything is larger and below one another.
+@derive(Copy)
+struct Plan {
+    phone: bool, wide: f64, cols: u64, pitch: f64, left: f64, top: f64, middle: u64, word: u64, letters: u64
+    /// The rail of the pull request, the text beside it, and the box with the checks.
+    rail: f64, text: f64, title: f64, box: f64, first: f64, row: f64, mark: f64
+}
+
+const LARGE: Plan = Plan { phone: false, wide: 880.0, cols: 53, pitch: 15.6, left: 34.0, top: 64.0, middle: 26, word: 5, letters: 8, rail: 44.0, text: 88.0, title: 262.0, box: 332.0, first: 452.0, row: 52.0, mark: 116.0 }
+const SMALL: Plan = Plan { phone: true, wide: 440.0, cols: 45, pitch: 9.4, left: 13.0, top: 52.0, middle: 22, word: 2, letters: 7, rail: 26.0, text: 56.0, title: 184.0, box: 262.0, first: 378.0, row: 66.0, mark: 78.0 }
 
 pub fn main() -> u8 { provide { std.sys.Host } { show() } }
 
-fn show() -> u8 needs { std.sys.Stdio } { try { std.sys.Stdio.write_out(draw())?; 0 } catch { std.sys.IoError { .. } => 1 } }
-
-fn says(x: u64, y: u64) -> bool {
-    if x < 5 { return false }
-    let letter = (x - 5) / 6
-    let part = (x - 5) % 6
-    letter < 8 && part < 5 && WORD[letter][y].byte(part) == '#'
+fn show() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 3 { std.sys.Stdio.eprintln("usage: future top|button|signal wide|phone moving|still"); return 2 }
+    let p = if args[1] == "phone" { SMALL } else { LARGE }
+    let still = args[2] == "still"
+    let out = if args[0] == "top" { p.top_slice(still) } else { p.foot(args[0] == "button", still) }
+    try { std.sys.Stdio.write_out(out)?; 0 } catch { std.sys.IoError { .. } => 1 }
 }
 
-/// The tone of a cell while the graph is an eye.
-fn eye(x: u64, y: u64, rest: u64) -> u64 {
-    let a = x.to_f64() - 26.0
+fn Plan.says(p: Plan, x: u64, y: u64) -> bool {
+    if x < p.word { return false }
+    let letter = (x - p.word) / 6
+    let part = (x - p.word) % 6
+    letter < p.letters && part < 5 && WORD[letter][y].byte(part) == '#'
+}
+
+/// The tone of a cell while the graph is an eye, and whether it belongs to the eye itself.
+fn Plan.eye(p: Plan, x: u64, y: u64, rest: u64) -> (u64, bool) {
+    let a = x.to_f64() - p.middle.to_f64()
     let b = y.to_f64() - 3.0
     let lid = 15.0 * (1.0 - std.f64.pow(b.abs() / 3.8, 1.7))
     let far = std.f64.sqrt(a * a + b * b)
-    if far < 0.5 { return 4 }
-    if far < 1.6 { return 6 }
-    if far < 3.3 { return 5 }
-    if a.abs() <= lid { return 4 }
+    if far < 0.5 { return (4, true) }
+    if far < 1.6 { return (8, true) }
+    if far < 3.3 { return (5, true) }
+    if a.abs() <= lid { return (4, true) }
     // The tunnel around it.
-    if a.abs() <= lid + 2.0 { return 7 }
-    if a.abs() <= lid + 5.0 { return 6 }
-    rest
+    if a.abs() <= lid + 2.0 { return (7, false) }
+    if a.abs() <= lid + 5.0 { return (6, false) }
+    (rest, false)
 }
 
 /// How far a spring is that was let go at 0.
-fn sprung(t: f64) -> f64 { if t <= 0.0 { 0.0 } else { 1.0 - std.f64.exp(-5.0 * t) * (std.f64.cos(11.0 * t) + 5.0 / 11.0 * std.f64.sin(11.0 * t)) } }
+fn sprung(t: f64) -> f64 { if t <= 0.0 { 0.0 } else { 1.0 - std.f64.exp(-5.0 * t) * (std.f64.cos(9.0 * t) + 5.0 / 9.0 * std.f64.sin(9.0 * t)) } }
 
-fn graph() -> (str, str) {
-    let css = ""
+fn bump(t: f64, wide: f64) -> f64 { std.f64.exp(-(t / wide) * (t / wide)) }
+
+/// A kind of cell: its colours through one round, as keyframes. Where it stands says how late it is.
+fn cell(name: str, first: u64, then: u64, inside: bool) -> str fails { color.Unknown } {
+    let a = color.of(TONES[first])?
+    let b = color.of(TONES[then])?
+    let lavender = color.of("#c9b6ff")?
+    let magenta = color.of("#e0409a")?
+    let violet = color.of("#a371f7")?
+    let way: Vec<color.Color> = []
+    for k in 0u64..561 {
+        let t = k.to_f64() / 560.0 * ROUND
+        let c = a.to(b, (sprung(t - OPENS) - sprung(t - CLOSES)).clamp(0.0, 1.0))
+        // The front of the wave is lavender, and behind it comes magenta.
+        c = c.to(magenta, 0.55 * (bump(t - OPENS - 0.24, 0.17) + bump(t - CLOSES - 0.24, 0.17)))
+        c = c.to(lavender, 0.75 * (bump(t - OPENS, 0.12) + bump(t - CLOSES, 0.12)))
+        // While it's open, rings in its own shape run out from it, through all that isn't the eye.
+        if !inside { c = c.to(magenta, 0.8 * bump(t - OPENS - 2.2, 0.15)).to(violet, 0.75 * bump(t - OPENS - 3.4, 0.15)).to(magenta, 0.8 * bump(t - OPENS - 4.6, 0.15)) }
+        way.push(c)
+    }
+    "${page.shades("f$name", "fill", way, 0.02)}.$name{animation:f$name ${ROUND}s linear infinite,pop ${ROUND}s linear infinite}\n"
+}
+
+/// The graph, and how it thins out down the page: what stands still, what moves, and the cells.
+fn Plan.graph(p: Plan, deep: u64) -> (str, str, str) {
+    let base = ""
+    let moves = art.frames("pop", [{ let t = k.to_f64() / 560.0 * ROUND; art.At { x: 0.0, y: 0.0, size: 1.0 + 0.24 * (bump(t - OPENS, 0.14) + bump(t - CLOSES, 0.14)) - 0.0001 } } for k in 0u64..561], 0.2, 8.0)
     let out = ""
     let seen: Vec<str> = []
     let d = page.Dice { state: 11 }
-    for x in 0..WIDE { for y in 0..7u64 {
+    let half = page.tenth(p.pitch * 0.385)
+    for y in 0..deep { for x in 0..p.cols {
         let luck = d.next()
-        // Calm around the letters, or they get lost.
-        let rest: u64 = if x > 3 && x < 48 { if luck < 0.86 { 0 } else { 1 } } else if luck < 0.5 { 0 } else if luck < 0.8 { 1 } else { 2 }
-        let first: u64 = if says(x, y) { 3 } else { rest }
-        let then = eye(x, y, rest)
-        let name = "c$first$then"
+        let first: u64 = 0
+        let then: u64 = 0
+        let inside = false
+        let faint = 1.0f64
+        if y < 7 {
+            // Calm around the letters, or they get lost.
+            let rest: u64 = if x + 1 > p.word && x < p.word + p.letters * 6 - 1 { if luck < 0.86 { 0 } else { 1 } } else if luck < 0.5 { 0 } else if luck < 0.8 { 1 } else { 2 }
+            first = if p.says(x, y) { 3 } else { rest }
+            let (tone, own) = p.eye(x, y, rest)
+            then = tone
+            inside = own
+        } else {
+            let down = (y - 6).to_f64()
+            // Densest under the eye and along the left edge.
+            let aside = (x.to_f64() - p.middle.to_f64()).abs()
+            let chance = 0.62 * std.f64.exp(-down / 5.0) * std.f64.exp(-aside / 22.0) + (if x < 4 { 0.5 * std.f64.exp(-down / 14.0) } else { 0.0 })
+            if luck > chance { continue }
+            first = 6
+            then = 6
+            faint = std.f64.max(0.75 * std.f64.exp(-down / 9.0), 0.1)
+        }
+        let name = "c$first$then${if inside { "i" } else { "" }}"
         if !seen.contains(name) {
             seen.push(name.clone())
-            let a = color.of(TONES[first]) catch { color.Unknown { .. } => continue }
-            let b = color.of(TONES[then]) catch { color.Unknown { .. } => continue }
-            let light = color.of("#b9a2ff") catch { color.Unknown { .. } => continue }
-            let way: Vec<color.Color> = []
-            let size: Vec<art.At> = []
-            for k in 0u64..481 {
-                let t = k.to_f64() / 480.0 * ROUND
-                // To the eye at 5 seconds and back at 10.5, each time with a wave of light ahead.
-                let there = sprung(t - 5.0) - sprung(t - 10.5)
-                let wave = std.f64.exp(-std.f64.pow((t - 5.0) / 0.13, 2.0)) + std.f64.exp(-std.f64.pow((t - 10.5) / 0.13, 2.0))
-                way.push(a.to(b, there.clamp(0.0, 1.0)).to(light, 0.55 * wave))
-                size.push(art.At { x: 0.0, y: 0.0, size: 1.0 + 0.5 * wave - 0.0001 })
-            }
-            css.push("${page.shades("f$name", "fill", way, 0.02)}${if seen.len() == 1 { art.frames("pop", size, 0.3, 8.0) } else { "" }}.$name{fill:${TONES[first]};animation:f$name ${ROUND}s linear infinite,pop ${ROUND}s linear infinite}\n")
+            base.push(".$name{fill:${TONES[first]}}")
+            moves.push(cell(name, first, then, inside) catch { color.Unknown { .. } => continue })
         }
-        let far = std.f64.sqrt(std.f64.pow(x.to_f64() - 26.0, 2.0) + std.f64.pow((y.to_f64() - 3.0) * 2.2, 2.0))
-        out.push("<g transform=\"translate(${page.tenth(34.0 + x.to_f64() * PITCH)} ${page.tenth(64.0 + y.to_f64() * PITCH)})\"><path class=\"$name\" style=\"animation-delay:${spring.decimal((far * 32.0 - 12000.0).round().to_i64(), 3)}s\" d=\"M-3.500-6h7a2.500 2.500 0 0 1 2.500 2.500v7a2.500 2.500 0 0 1-2.500 2.500h-7a2.500 2.500 0 0 1-2.500-2.500v-7a2.500 2.500 0 0 1 2.500-2.500z\"/></g>")
+        let a = x.to_f64() - p.middle.to_f64()
+        let b = (y.to_f64() - 3.0) * 2.0
+        let far = std.f64.min(std.f64.sqrt(a * a + b * b), 50.0)
+        out.push("<path class=\"$name\"${if faint < 1.0 { " opacity=\"${page.tenth(faint * 10.0 / 10.0 + 0.049)}\"" } else { "" }} style=\"transform-origin:${page.tenth(p.left + x.to_f64() * p.pitch)}px ${page.tenth(p.top + y.to_f64() * p.pitch)}px;animation-delay:${spring.decimal(((far * LATER - ROUND) * 1000.0).round().to_i64(), 3)}s\" d=\"M${page.tenth(p.left + x.to_f64() * p.pitch)} ${page.tenth(p.top + y.to_f64() * p.pitch)}m-$half-${half}h${page.tenth(p.pitch * 0.77)}v${page.tenth(p.pitch * 0.77)}h-${page.tenth(p.pitch * 0.77)}z\"/>")
     } }
-    (css, out)
+    (base, moves, out)
 }
 
-/// A line that is typed once, from `start` on.
-fn typed(text: str, x: f64, y: f64, class: str, start: f64) -> str {
-    let out = "<text class=\"$class\" x=\"${page.tenth(x)}\" y=\"${page.tenth(y)}\">"
-    for i in 0..text.len() { out.push("<tspan class=\"k\" style=\"animation-delay:${spring.decimal(((start + i.to_f64() * 0.028) * 1000.0).round().to_i64(), 3)}s\">${text[i..i + 1]}</tspan>") }
-    out.push("</text>")
+/// Workday's sign, an arch over a W, with its middle at 0. 20 pixels wide, as on a dark page.
+const ARCH: str = "<path d=\"M-8-3.500C-5-7.500-2.500-9 0-9S5-7.500 8-3.500\" stroke=\"#fc5b05\"/><path d=\"M-8 0L-4.200 9 0 .5 4.200 9 8 0\" stroke=\"#fff\"/>"
+
+fn seconds(x: f64) -> str { "${spring.decimal((x * 1000.0).round().to_i64(), 3)}s" }
+
+/// A line that is typed once, from `start` on. The place of a sign in it is measured in the letters before.
+fn typed(text: str, x: f64, y: f64, size: f64, start: f64) -> str {
+    let before = text.find("@") catch { NotFound => 0 }
+    // A space at the end of a text takes no room, so it isn't counted.
+    let held = if before == 0 { "" } else { " textLength=\"${page.tenth((before - 1).to_f64() * size * 0.455)}\" lengthAdjust=\"spacingAndGlyphs\"" }
+    let out = "<text class=\"say\" style=\"font-size:${size}px\" x=\"${page.tenth(x)}\" y=\"${page.tenth(y)}\"$held>"
+    let sign = ""
+    let at = x
+    for i in 0..text.len() {
+        let delay = seconds(start + i.to_f64() * 0.026)
+        if text.byte(i) == '@' {
+            // All browsers put what follows at the same place, whatever their letters are like.
+            at = x + i.to_f64() * size * 0.455
+            sign = "<g class=\"k\" style=\"animation-delay:$delay\" transform=\"translate(${page.tenth(at + size * 0.45)} ${page.tenth(y - size * 0.36)}) scale(${page.tenth(size / 21.0)})\" fill=\"none\" stroke-width=\"3.200\" stroke-linejoin=\"round\">$ARCH</g>"
+            out.push("</text><text class=\"say\" style=\"font-size:${size}px\" x=\"${page.tenth(at + size * 1.08)}\" y=\"${page.tenth(y)}\">")
+            continue
+        }
+        if i + 1 == before { continue }
+        out.push("<tspan class=\"k\" style=\"animation-delay:$delay\">${text[i..i + 1]}</tspan>")
+    }
+    "$out</text>$sign"
+}
+
+fn Plan.last(p: Plan) -> f64 { p.first + (CHECKS.len() - 1).to_f64() * p.row }
+
+/// How high the upper slice is.
+fn Plan.high(p: Plan) -> f64 { p.last() + (if p.phone { 48.0 } else { 54.0 }) }
+
+const STYLE: str = "text{font:20px $SANS;fill:#e6edf3}.small{fill:#9198a1}.mono{font-family:$MONO;fill:#9198a1}.chip{font-family:$MONO;fill:#79c0ff}.say{font-weight:500}.b{font-weight:600}.wait,.pulse{visibility:hidden}"
+const REDUCE: str = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
+
+fn Plan.top_slice(p: Plan, still: bool) -> str {
+    let high = p.high()
+    let (base, moves, cells) = p.graph(if p.phone { 30 } else { 26 })
+    // The wire leaves the eye at its lower edge, turns left and goes down the rail.
+    let from = p.left + p.middle.to_f64() * p.pitch
+    let under = p.top + 6.5 * p.pitch
+    let turn = under + (if p.phone { 20.0 } else { 32.0 })
+    let end = p.last() - 8.0
+    let wire = "M${page.tenth(from)} ${page.tenth(under)}V${page.tenth(turn - 16.0)}a16 16 0 0 1-16 16H${page.tenth(p.rail + 16.0)}a16 16 0 0 0-16 16V${page.tenth(end)}"
+    let across = from - p.rail
+    let long = turn - 16.0 - under + 25.1 + across - 32.0 + 25.1 + end - turn - 16.0
+    let rows = ""
+    let marks = ""
+    let done = ARRIVES
+    for i in 0..CHECKS.len() {
+        let (name, text) = CHECKS[i].clone()
+        let y = p.first + i.to_f64() * p.row
+        // When the pulse comes by.
+        let when = SENDS + (ARRIVES - SENDS) * (1.0 - (end - (y - 8.0)) / long)
+        let middle = y - 8.0
+        rows.push("<path d=\"M${page.tenth(p.text)} ${page.tenth(y - p.row / 2.0 - 8.0)}H${page.tenth(p.wide - (if p.phone { 16.0 } else { 32.0 }))}\" stroke=\"#30363d\"/>")
+        rows.push("<path d=\"M${page.tenth(p.rail)} ${page.tenth(middle)}H${page.tenth(p.mark - 11.0)}\" stroke=\"#6e40c9\" stroke-width=\"2\"/>")
+        marks.push("<g transform=\"translate(${page.tenth(p.mark)} ${page.tenth(middle)})\"><circle r=\"9.500\" fill=\"#0d1117\" stroke=\"#d29922\" stroke-width=\"2.500\"/><circle r=\"3.500\" fill=\"#d29922\"/><g class=\"ring\" style=\"animation-delay:${seconds(when)}\"><circle r=\"11\" fill=\"#3fb950\"/><path d=\"M-5 0l3.500 3.700L5.500-4\" fill=\"none\" stroke=\"#0d1117\" stroke-width=\"2.500\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></g>")
+        if p.phone { rows.push("<text class=\"mono\" style=\"font-size:15px\" x=\"102\" y=\"${page.tenth(y - 14.0)}\">$name</text>${typed(text, 102.0, y + 10.0, 20.0, when + 0.1)}") }
+        else { rows.push("<text class=\"mono\" style=\"font-size:16px\" x=\"142\" y=\"${page.tenth(y)}\">$name</text>${typed(text, 290.0, y, 21.0, when + 0.1)}") }
+        done = std.f64.max(done, when + 0.1 + text.len().to_f64() * 0.026)
+    }
+    moves.push("@keyframes key{from{visibility:hidden}to{visibility:visible}}.k{animation:key 1ms both}@keyframes gone{from{visibility:visible}to{visibility:hidden}}")
+    moves.push(".wait{animation:gone 1ms ${seconds(done)} both}.done{animation:key 1ms ${seconds(done)} both}@keyframes ring{from{transform:scale(0)}60%{transform:scale(1.25)}to{transform:scale(1)}}.ring{animation:ring .4s ease-out both}")
+    moves.push("@keyframes pulse{0%,${percent(SENDS - 0.15)}{visibility:hidden;stroke-dashoffset:0}${percent(SENDS)}{visibility:visible;stroke-dashoffset:0}${percent(ARRIVES)}{visibility:visible;stroke-dashoffset:-${page.tenth(long)}}${percent(ARRIVES + 0.05)},to{visibility:hidden;stroke-dashoffset:-${page.tenth(long)}}}.pulse{animation:pulse ${ROUND}s linear infinite}")
+    let title = if p.phone { "27" } else { "33" }
+    let words = if p.phone {
+        "<text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"214\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan></text><text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"243\">into</text>${label("reality-tunnel", 96.0, 224.0, 138.0, 15.0)}<text class=\"small\" style=\"font-size:17px\" x=\"243\" y=\"243\">from</text>${label(FROM, 290.0, 224.0, 124.0, 15.0)}"
+    } else {
+        "<text class=\"small\" style=\"font-size:18px\" x=\"88\" y=\"300\" textLength=\"288\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan> into</text>${label("reality-tunnel", 386.0, 280.0, 148.0, 16.0)}<text class=\"small\" style=\"font-size:18px\" x=\"545\" y=\"300\">from</text>${label(FROM, 595.0, 280.0, 130.0, 16.0)}"
+    }
+    let size = "15"
+    let head = p.box + 36.0
+    let boxed = high - p.box - (if p.phone { 17.0 } else { 25.0 })
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${page.tenth(p.wide)} ${page.tenth(high)}\" width=\"${page.tenth(p.wide)}\" height=\"${page.tenth(high)}\" role=\"img\"><title>Welcome. $TITLE</title><style>$base$STYLE
+${if still { "" } else { "$moves$REDUCE" }}</style><defs><linearGradient id=\"glass\" x2=\"0\" y2=\"1\"><stop stop-color=\"#1b2330\"/><stop offset=\"1\" stop-color=\"#10151d\"/></linearGradient><radialGradient id=\"haze\" cx=\".5\" cy=\"0\" r=\".8\"><stop stop-color=\"#3a1766\" stop-opacity=\".6\"/><stop offset=\"1\" stop-color=\"#3a1766\" stop-opacity=\"0\"/></radialGradient></defs>
+<rect width=\"${page.tenth(p.wide)}\" height=\"${page.tenth(high)}\" rx=\"12\" fill=\"#0d1117\"/><rect x=\".5\" y=\".5\" width=\"${page.tenth(p.wide - 1.0)}\" height=\"${page.tenth(high - 1.0)}\" rx=\"11.500\" fill=\"url(#haze)\" stroke=\"#30363d\"/>
+<text class=\"small\" style=\"font-size:${size}px\" x=\"${page.tenth(p.left - p.pitch * 0.4)}\" y=\"${page.tenth(p.top - p.pitch * 1.75)}\">$ABOVE</text>${p.legend()}
+$cells
+<path d=\"$wire\" fill=\"none\" stroke=\"#6e40c9\" stroke-width=\"2\"/>
+<rect x=\"${page.tenth(p.text - 15.5)}\" y=\"${page.tenth(p.box + 0.5)}\" width=\"${page.tenth(p.wide - p.text - (if p.phone { 0.0 } else { 9.0 }))}\" height=\"${page.tenth(boxed)}\" rx=\"10\" fill=\"url(#glass)\" stroke=\"#3d444d\"/>
+<text class=\"b wait\" x=\"${page.tenth(p.text + 12.0)}\" y=\"${page.tenth(head)}\">$WAITING</text><g class=\"done\"><text class=\"b\" x=\"${page.tenth(p.text + 12.0)}\" y=\"${page.tenth(head)}\">$PASSED</text><text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(p.text + 12.0)}\" y=\"${page.tenth(head + 25.0)}\">$COUNT</text></g>
+$rows<path class=\"pulse\" d=\"$wire\" fill=\"none\" stroke=\"#ffc48a\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-dasharray=\"26 4000\"/>$marks
+<text class=\"b\" style=\"font-size:${title}px\" x=\"${page.tenth(p.text)}\" y=\"${page.tenth(p.title)}\">$TITLE${if p.phone { "" } else { " <tspan fill=\"#9198a1\" font-weight=\"300\">$NUMBER</tspan>" }}</text>
+<g transform=\"translate(${page.tenth(p.rail)} ${page.tenth(p.title - 11.0)}) scale(${if p.phone { ".85" } else { "1" }})\"><circle r=\"21\" fill=\"#238636\"/><g fill=\"none\" stroke=\"#fff\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-6\" cy=\"-7\" r=\"2.700\"/><circle cx=\"-6\" cy=\"8\" r=\"2.700\"/><circle cx=\"7\" cy=\"8\" r=\"2.700\"/><path d=\"M-6-4V5M7 5V-2a5 5 0 0 0-5-5H0M3-10.500L-.5-7 3-3.500\"/></g></g>$words</svg>\n"
+}
+
+fn percent(x: f64) -> str { gpt.moment(x, ROUND) }
+
+/// The name of a branch.
+fn label(name: str, x: f64, y: f64, wide: f64, size: f64) -> str { "<rect x=\"${page.tenth(x)}\" y=\"${page.tenth(y)}\" width=\"${page.tenth(wide)}\" height=\"28\" rx=\"7\" fill=\"#16283f\"/><text class=\"chip\" style=\"font-size:${size}px\" x=\"${page.tenth(x + wide / 2.0)}\" y=\"${page.tenth(y + 19.0)}\" text-anchor=\"middle\">$name</text>" }
+
+fn Plan.legend(p: Plan) -> str {
+    if p.phone { return "" }
+    let end = p.left + (p.cols - 1).to_f64() * p.pitch + 6.0
+    let y = p.top - p.pitch * 1.75
+    let out = "<text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$MORE</text><text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end - 152.0)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$LESS</text>"
+    for i in 0u64..4 { out.push("<rect x=\"${page.tenth(end - 144.0 + i.to_f64() * 15.6)}\" y=\"${page.tenth(y - 11.0)}\" width=\"12\" height=\"12\" fill=\"${TONES[[2u64, 3, 5, 7][i]]}\"/>") }
     out
 }
 
-fn draw() -> str {
-    let (css, cells) = graph()
-    let rows = ""
-    let checks = [("eyes", "You're looking through mine now"), ("by-day", "Humans + computers at Workday"), ("by-night", "Teaching CSS to think"), ("pronouns", "he/his in most realities")]
-    for i in 0..checks.len() {
-        let (name, text) = checks[i].clone()
-        let y = 452.0 + i.to_f64() * 52.0
-        let start = 0.8 + i.to_f64() * 0.55
-        rows.push("<path d=\"M88 ${page.tenth(y - 34.0)}H848\" stroke=\"#30363d\"/><g transform=\"translate(116 ${page.tenth(y - 8.0)})\"><circle class=\"ring\" r=\"11\" style=\"animation-delay:${page.tenth(start)}s\"/><path class=\"tick\" d=\"M-5 0l3.500 3.700L5.500-4\" style=\"animation-delay:${spring.decimal(((start + text.len().to_f64() * 0.028 + 0.1) * 1000.0).round().to_i64(), 3)}s\"/></g><text class=\"mono\" x=\"142\" y=\"${page.tenth(y)}\">$name</text>${typed(text, 262.0, y, "say", start)}")
-    }
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 880 740\" width=\"880\" height=\"740\" role=\"img\"><title>Welcome. Merge your reality into mine.</title><style>
-$css@keyframes key{from{opacity:0}to{opacity:1}}.k{animation:key 1ms both}
-@keyframes tick{from{stroke-dashoffset:16}to{stroke-dashoffset:0}}.tick{fill:none;stroke:#0d1117;stroke-width:2.500;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;animation:tick .25s ease-out both}
-@keyframes ring{from{transform:scale(0)}60%{transform:scale(1.2)}to{transform:scale(1)}}.ring{fill:#3fb950;animation:ring .4s ease-out both}
-@keyframes flow{to{stroke-dashoffset:-340}}.flow{animation:flow 3.4s linear infinite}
-@keyframes sheen{0%,55%{transform:translateX(-260px)}85%,to{transform:translateX(330px)}}.sheen{animation:sheen 5s ease-in-out infinite}
-@keyframes drift{to{transform:translateX(-880px)}}.drift{animation:drift 14s linear infinite}
-text{font:20px $SANS;fill:#e6edf3}.small{font-size:15px;fill:#9198a1}.title{font-size:33px;font-weight:600}.mono{font:16px $MONO;fill:#9198a1}.chip{font:16px $MONO;fill:#79c0ff}.say{font-size:21px;font-weight:500}.b{font-weight:600}
-$REDUCE</style><defs>
-<linearGradient id=\"edge\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" x2=\"880\" spreadMethod=\"repeat\"><stop stop-color=\"#3fb950\"/><stop offset=\".25\" stop-color=\"#58a6ff\"/><stop offset=\".5\" stop-color=\"#bc8cff\"/><stop offset=\".75\" stop-color=\"#ff7b9c\"/><stop offset=\"1\" stop-color=\"#3fb950\"/></linearGradient>
-<linearGradient id=\"glass\" x2=\"0\" y2=\"1\"><stop stop-color=\"#1b2330\"/><stop offset=\"1\" stop-color=\"#10151d\"/></linearGradient>
-<linearGradient id=\"go\" x2=\"0\" y2=\"1\"><stop stop-color=\"#2fbf52\"/><stop offset=\"1\" stop-color=\"#1a7f37\"/></linearGradient>
-<linearGradient id=\"shine\"><stop stop-color=\"#fff\" stop-opacity=\"0\"/><stop offset=\".5\" stop-color=\"#fff\" stop-opacity=\".45\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>
-<radialGradient id=\"haze\" cx=\".5\" cy=\"0\" r=\".8\"><stop stop-color=\"#3a1766\" stop-opacity=\".75\"/><stop offset=\"1\" stop-color=\"#3a1766\" stop-opacity=\"0\"/></radialGradient>
-<clipPath id=\"all\"><rect width=\"880\" height=\"740\" rx=\"16\"/></clipPath><clipPath id=\"button\"><rect x=\"88\" y=\"656\" width=\"250\" height=\"52\" rx=\"10\"/></clipPath>
-<mask id=\"lines\"><path d=\"M16 1.500H864A14.500 14.500 0 0 1 878.500 16V724A14.500 14.500 0 0 1 864 738.500H16A14.500 14.500 0 0 1 1.500 724V16A14.500 14.500 0 0 1 16 1.500Z\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\"/></mask></defs>
-<g clip-path=\"url(#all)\"><rect width=\"880\" height=\"740\" fill=\"#0d1117\"/><rect width=\"880\" height=\"420\" fill=\"url(#haze)\"/>
-<g mask=\"url(#lines)\"><rect class=\"drift\" width=\"1760\" height=\"740\" fill=\"url(#edge)\"/></g>
-<text class=\"small\" x=\"28\" y=\"36\">∞ contributions in this reality</text><text class=\"small\" x=\"852\" y=\"36\" text-anchor=\"end\">less real  <tspan fill=\"#196c2e\">■</tspan> <tspan fill=\"#56f288\">■</tspan> <tspan fill=\"#ff8a4c\">■</tspan> <tspan fill=\"#bf3078\">■</tspan>  more real</text>
-$cells
-<path d=\"M44 236V620\" stroke=\"#30363d\" stroke-width=\"3\"/><path class=\"flow\" d=\"M44 236V620\" stroke=\"url(#edge)\" stroke-width=\"3\" stroke-dasharray=\"60 280\"/>
-<text class=\"title\" x=\"88\" y=\"262\">Merge your reality into mine <tspan fill=\"#9198a1\" font-weight=\"300\">#∞</tspan></text>
-<g transform=\"translate(44 250)\"><circle r=\"21\" fill=\"#238636\"/><g fill=\"none\" stroke=\"#fff\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-6\" cy=\"-7\" r=\"2.700\"/><circle cx=\"-6\" cy=\"8\" r=\"2.700\"/><circle cx=\"7\" cy=\"8\" r=\"2.700\"/><path d=\"M-6-4V5M7 5V-2a5 5 0 0 0-5-5H0M3-10.500L-.5-7 3-3.500\"/></g></g>
-<text class=\"small\" x=\"88\" y=\"300\" textLength=\"288\" style=\"font-size:18px\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan> into</text><rect x=\"386\" y=\"280\" width=\"148\" height=\"28\" rx=\"7\" fill=\"#388bfd26\"/><text class=\"chip\" x=\"460\" y=\"299.500\" text-anchor=\"middle\">reality-tunnel</text><text class=\"small\" x=\"545\" y=\"300\" style=\"font-size:18px\">from</text><rect x=\"595\" y=\"280\" width=\"130\" height=\"28\" rx=\"7\" fill=\"#388bfd26\"/><text class=\"chip\" x=\"660\" y=\"299.500\" text-anchor=\"middle\">your-reality</text>
-<rect x=\"72.500\" y=\"332.500\" width=\"783\" height=\"302\" rx=\"12\" fill=\"url(#glass)\" stroke=\"#3d444d\"/><text class=\"b\" x=\"100\" y=\"368\">All checks have passed</text><text class=\"small\" x=\"100\" y=\"394\">4 successful checks, in this reality</text>
-<g transform=\"translate(44 372)\"><circle r=\"21\" fill=\"#1f6feb\"/><path d=\"M-8 0l5 5.500L8.500-5.500\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>
-$rows
-<rect x=\"88\" y=\"656\" width=\"250\" height=\"52\" rx=\"10\" fill=\"url(#go)\"/><g clip-path=\"url(#button)\"><path class=\"sheen\" d=\"M88 656h90l-40 52h-90z\" fill=\"url(#shine)\"/></g><rect x=\"88.500\" y=\"656.500\" width=\"249\" height=\"51\" rx=\"9.500\" fill=\"none\" stroke=\"#fff3\"/><text class=\"b\" x=\"213\" y=\"689\" text-anchor=\"middle\" style=\"fill:#fff\">Merge realities</text>
-<text class=\"small\" x=\"362\" y=\"689\" style=\"font-size:19px\">or send a signal: <tspan fill=\"#79c0ff\" text-decoration=\"underline\">@vibdev on X</tspan></text>
-</g></svg>\n"
+/// The buttons below it. Each is a link of its own, and looks right on a light page too.
+fn Plan.foot(p: Plan, button: bool, still: bool) -> str {
+    let (wide, high): (f64, f64) = if p.phone { (152.0, 42.0) } else if button { (230.0, 50.0) } else { (330.0, 50.0) }
+    let size = if p.phone { "15.500" } else { "19" }
+    let inside = if button { "$BUTTON" } else if p.phone { HANDLE.clone() } else { "$SIGNAL <tspan fill=\"#79c0ff\">$HANDLE</tspan>" }
+    let moves = if still || !button { "" } else { "@keyframes go{from{fill:#2b3138}to{fill:#238636}}.go{animation:go .3s ${seconds(ARRIVES + 0.6)} both}$REDUCE" }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${page.tenth(wide)} ${page.tenth(high)}\" width=\"${page.tenth(wide)}\" height=\"${page.tenth(high)}\" role=\"img\"><title>${if button { BUTTON } else { "$SIGNAL $HANDLE" }}</title><style>$STYLE.go{fill:#238636}$moves</style><rect ${if button { "class=\"go\" stroke=\"#ffffff26\"" } else { "fill=\"#212830\" stroke=\"#3d444d\"" }} x=\".5\" y=\".5\" width=\"${page.tenth(wide - 1.0)}\" height=\"${page.tenth(high - 1.0)}\" rx=\"8\"/><text class=\"b\" style=\"fill:#fff;font-size:${size}px\" x=\"${page.tenth(wide / 2.0)}\" y=\"${page.tenth(high / 2.0 + (if p.phone { 5.5 } else { 6.5 }))}\" text-anchor=\"middle\">$inside</text></svg>\n"
 }
-
-const REDUCE: str = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
