@@ -27,7 +27,7 @@ gather *folders:
 film: (page "trailer")
     rm -rf film && for a in 0 5 10 15 20 25; do node browser/film.mjs demo/trailer.html film 30 60 $a $((a+5)) & done; wait
     uv run -q --with numpy python3 browser/sound.py film/sound.wav
-    ffmpeg -y -v error -framerate 60 -i film/%05d.jpg -i film/sound.wav -c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart -af loudnorm=I=-16:TP=-1.2:LRA=11 -ar 48000 -shortest demo/trailer.mp4
+    ffmpeg -y -v error -framerate 60 -i film/%05d.jpg -i film/sound.wav -c:v libx264 -preset slow -crf 20 -vf scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 192k -movflags +faststart -af loudnorm=I=-16:TP=-1.2:LRA=11 -ar 48000 -shortest demo/trailer.mp4
 
 # The corners of a scene in the browsers, against an independent calculation.
 check name moments="100":
