@@ -24,8 +24,9 @@ const STRIPS: u64 = 24
 const GRAVITY: f64 = 1500.0
 
 /// It fills an element that is positioned and has a size. It gets a `back`, a `rim` and a `front` of liquid, and a `fall`, all
-/// with the name before it, for the page to colour. The mouse stirs it.
-pub fn Page.liquid(mut p: Page, name: str, l: Liquid) {
+/// with the name before it, for the page to colour. The mouse stirs it. What is
+/// inside swims between its back and its front, see `afloat`.
+pub fn Page.liquid(mut p: Page, name: str, l: Liquid, inside: (mut Page) -> ()) {
     let fall = std.f64.sqrt(2.0 * (l.level - l.drip_from) / GRAVITY)
     let rounds = (l.drips * 10.0).round()
     let cells: Vec<Cell> = [
@@ -55,7 +56,9 @@ pub fn Page.liquid(mut p: Page, name: str, l: Liquid) {
         Step { name: "$name-at", is: "${exact(l.left)} + var(--$name-x)*${exact(l.right - l.left)}" }
         Step { name: "$name-poke", is: "${more("var(--$name-stir)", "-.5")}*${more("max(var(--$name-stir) - var(--$name-stirred),var(--$name-stirred) - var(--$name-stir))", ".01")}" }
     ], cells) { p =>
-        p.body.push("<div class=$name-water><div class=$name-back></div><div class=$name-fall></div><div class=$name-rim></div><div class=$name-front></div>")
+        p.body.push("<div class=$name-water><div class=$name-back></div><div class=$name-fall></div>")
+        inside(mut p)
+        p.body.push("<div class=$name-rim></div><div class=$name-front></div>")
         for i in 0u64..3 { p.body.push("<div class=\"$name-splash $name-p$i\"></div>") }
         p.body.push("</div>")
     }
@@ -80,4 +83,12 @@ pub fn Page.liquid(mut p: Page, name: str, l: Liquid) {
     for (i, side, up) in [(0u64, -70.0f64, 330.0f64), (1, 26.0, 430.0), (2, 95.0, 280.0)] {
         p.css(".$name-p$i{left:calc((${exact(l.left)} + var(--$name-was-new)*${exact(l.right - l.left)})*100%);top:${exact(l.level)}px;transform:translate(calc(var(--$name-s)*${exact(side)}px),calc(var(--$name-s)*${exact(-up)}px + var(--$name-s)*var(--$name-s)*${exact(GRAVITY / 2.0)}px));opacity:${more(exact(2.0 * up / GRAVITY), "var(--$name-s)")}}")
     }
+}
+
+/// How many pixels the surface is above its level at the share `x` of the width, and how many it rises in 100
+/// pixels of a tank `wide` of them, as CSS for what swims in it.
+pub fn afloat(name: str, waves: u64, x: f64, wide: f64) -> (str, str) {
+    let high = page.join(waves, " + ") { k => "var(--$name-h${k + 1})*${exact(-std.f64.cos((k + 1).to_f64() * std.f64.PI * x))}" }
+    let steep = page.join(waves, " + ") { k => let n = (k + 1).to_f64() * std.f64.PI; "var(--$name-h${k + 1})*${exact(-std.f64.sin(n * x) * n / wide * 100.0)}" }
+    ("($high)", "($steep)")
 }

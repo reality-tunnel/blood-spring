@@ -1,4 +1,5 @@
-/// A page where everything hangs from something. Scroll, and it swings. Some of it can be thrown.
+/// A page where everything hangs from something. Scroll, and it swings. Some of it can be thrown. Lose at
+/// Pong, and the strings snap.
 namespace hang
 
 /// Three pendulums, a long, a middle and a short one: seconds for one swing, and how soon it dies down.
@@ -11,9 +12,13 @@ fn n(x: f64) -> str { page.tenth(x) }
 fn exact(x: f64) -> str { spring.decimal((x * 100_000.0).round().to_i64(), 5) }
 
 /// Something on a thread. `long` is the thread in pixels, `swing` which pendulum it is, `by` how much of its swing it
-/// takes, and to which side.
-fn on_thread(mut p: page.Page, class: str, long: f64, swing: u64, by: f64, inside: (mut page.Page) -> ()) {
-    p.html("<div class=\"hangs s$swing $class\" style=\"--long:${n(long)}px;--by:${exact(by)}\"><i></i>")
+/// takes, and to which side. If its string snaps, it falls by `falls`, a length in CSS, and lies there turned by `lies`
+/// degrees.
+fn on_thread(mut p: page.Page, class: str, long: f64, swing: u64, by: f64, falls: str, lies: f64, inside: (mut page.Page) -> ()) {
+    // Strings don't snap all at once. The same one always snaps at the same time.
+    let d = page.Dice { state: (long * 10.0).to_u64() }
+    let late = 1.2 + d.next() * 1.9
+    p.html("<div class=\"hangs s$swing $class\" style=\"--long:${n(long)}px;--by:${exact(by)};--falls:$falls;--lies:${n(lies)}deg;--late:${exact(late)}s\"><i></i>")
     inside(mut p)
     p.html("</div>")
 }
@@ -24,6 +29,8 @@ fn draw(mut p: page.Page) {
     p.css(LOOK)
     // Where the page is scrolled to, from 0 to 1.
     p.css("@property --at{syntax:\"<number>\";inherits:true;initial-value:0}@keyframes at{from{--at:0}to{--at:1}}.page{animation:at linear both;animation-timeline:scroll(nearest)}")
+    let (high, steep) = page.afloat("blood", 8, 0.63, 1060.0)
+    p.css(".wreck{top:calc(282px - $high*1px);rotate:calc($steep*-.57deg - 14deg)}")
     let cells: Vec<page.Cell> = [page.Cell { name: "last", low: 0.0, high: 1.0, next: "var(--at)" }]
     for i in 0..SWINGS.len() {
         let (time, fade) = SWINGS[i]
@@ -38,16 +45,18 @@ fn draw(mut p: page.Page) {
     p.html("<div class=scroller tabindex=0 autofocus>")
     p.machine(".page", ":root", 0.1, [page.Step { name: "push", is: "(var(--at) - var(--last))*1500/(1 + max(var(--at) - var(--last),var(--last) - var(--at))*55)" }], cells) { p =>
         let d = page.Dice { state: 21 }
+        p.listens(".world", [pong.LOST]) { p =>
         p.tag("section.top") { p =>
             p.html("<h1 aria-label=\"blood-spring\">")
             let word = "blood-spring"
-            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9)) { p => p.put("b", word[i..i + 1]) } }
+            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9), "calc(100svh - ${n(d.within(395.0, 430.0))}px)", d.within(-95.0, 95.0)) { p => p.put("b", word[i..i + 1]) } }
             p.html("</h1>")
         }
         p.tag("section.lamps") { p =>
             for i in 0..11u64 {
                 let size = d.within(34.0, 92.0)
-                on_thread(mut p, "lamp", d.within(90.0, 430.0), d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
+                let long = d.within(90.0, 430.0)
+                on_thread(mut p, "lamp", long, d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 }), "${n(700.0 - long - size * 1.25)}px", d.within(70.0, 110.0) * (if i % 3 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
             }
         }
         p.tag("section.room-holder") { p =>
@@ -60,20 +69,22 @@ fn draw(mut p: page.Page) {
             }
         }
         p.tag("section.arcade") { p =>
-            on_thread(mut p, "cabinet", 150.0, 0, 0.07) { p => p.div(".screen") { p => pong.court(mut p) } }
+            on_thread(mut p, "cabinet", 150.0, 0, 0.07, "0px", 0.0) { p => p.div(".screen") { p => pong.court(mut p) } }
+            p.html("<button type=reset form=pong class=again>Hang it back up</button>")
         }
         p.tag("section.posters") { p =>
             p.put("h2", "Other demos")
             p.div(".line") { p =>
                 for (i, name, text) in [(0u64, "finish", "CSS that writes CSS"), (1, "flow", "Cover flow"), (2, "wave", "Colour on springs"), (3, "cards", "A deck of cards")] {
-                    on_thread(mut p, "poster", 60.0 + (i * 53 % 90).to_f64(), i % 3, if i % 2 == 0 { 0.55 } else { -0.5 }) { p => p.html("<a href=\"${dream.SITE}$name.html\"><img src=\"${dream.SITE}share-$name.jpg\" alt=\"$text\" width=420 height=210 loading=lazy></a>") }
+                    on_thread(mut p, "poster", 60.0 + (i * 53 % 90).to_f64(), i % 3, if i % 2 == 0 { 0.55 } else { -0.5 }, "${n(95.0 - (i * 53 % 90).to_f64() * 0.4)}px", if i % 2 == 0 { -9.0 } else { 7.0 }) { p => p.html("<a href=\"${dream.SITE}$name.html\"><img src=\"${dream.SITE}share-$name.jpg\" alt=\"$text\" width=420 height=210 loading=lazy></a>") }
                 }
             }
         }
         p.tag("section.pool") { p =>
             p.put("h2", "Not a drop of JavaScript")
             // It drips from the words.
-            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) }
+            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) { p => p.html("<svg class=wreck viewBox=\"0 0 200 160\"><rect width=\"200\" height=\"160\" rx=\"14\" fill=\"#4a1131\" stroke=\"#ff8fbd\" stroke-width=\"3\"/><rect x=\"16\" y=\"16\" width=\"168\" height=\"98\" rx=\"6\" fill=\"#22070d\"/><path d=\"M104 16L92 48 118 62 96 114M118 62L184 44M92 48L16 70\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2\" opacity=\".7\"/><path d=\"M30 60v24M168 78l6 22\" stroke=\"#ff5a36\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M34 0q-8-22 4-34M166 0q10-14 2-30\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2.500\" opacity=\".5\"/></svg>") } }
+        }
         }
         p.html("<div class=guide><i></i><svg viewBox=\"0 0 40 56\" width=36 height=50><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\" fill=\"#ff3b2b\"/><path d=\"M9 37a11 11 0 0 0 7 10\" fill=\"none\" stroke=\"#ffb3a0\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg></div>")
     }
@@ -83,9 +94,9 @@ fn draw(mut p: page.Page) {
 
 const LOOK: str = "
 :root { color-scheme: dark; background: #140309; color: #f3e9d8; font: 20px/1.5 ui-sans-serif, system-ui, sans-serif }
-body { margin: 0; overflow: hidden } .page { position: relative }
+body { margin: 0; overflow: hidden } .page { position: relative; overflow: clip }
 /* The scrollbar is there and works, but what you see of it is the drop. */
-.scroller { height: 100dvh; overflow: hidden scroll; outline: none } .scroller::-webkit-scrollbar { width: 64px; background: #0000 } .scroller::-webkit-scrollbar-track, .scroller::-webkit-scrollbar-thumb, .scroller::-webkit-scrollbar-corner { background: #0000 }
+.scroller { height: 100dvh; overflow: hidden scroll; outline: none } .scroller::-webkit-scrollbar { width: 64px; background: #0000 } .scroller::-webkit-scrollbar-thumb { min-height: 30vh } .scroller::-webkit-scrollbar-track, .scroller::-webkit-scrollbar-thumb, .scroller::-webkit-scrollbar-corner { background: #0000 }
 section { position: relative; max-width: 1000px; margin: 0 auto; padding: 0 20px }
 h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 64px; text-align: center }
 /* It turns around the nail, which is as far above it as its thread is long. */
@@ -96,13 +107,28 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 .room-holder { margin-top: 260px } .room { position: relative; width: 1000px; height: 560px; margin: 36px 0 0; overflow: hidden; border-radius: 14px; background: radial-gradient(closest-side, #3a0d16, #22070d); user-select: none; -webkit-user-select: none } .room svg { display: block; width: 100%; height: 100% }
 .arcade { margin-top: 200px } .cabinet { width: 800px; margin: 0 auto } .cabinet > i { display: none } .cabinet::before, .cabinet::after { content: ''; position: absolute; top: 0; left: 90px; width: 3px; height: var(--long); background: #f3e9d84d } .cabinet::after { left: auto; right: 90px }
 .screen { background: #4a1131; border-radius: 22px; padding: 34px 40px 26px; box-shadow: inset 0 0 0 3px #ff8fbd80, 0 40px 80px #0008 }
-.posters { margin-top: 240px; max-width: 1040px } .line { display: grid; grid-template-columns: 1fr 1fr; gap: 0 60px; margin-top: 60px; border-top: 2px solid #f3e9d84d } .poster img { display: block; width: 100%; height: auto; border-radius: 10px }
+/* You lost. First the cabinet hangs on one rope, then on none, and by then the other strings have had enough too. */
+@property --crash { syntax: '<integer>'; inherits: true; initial-value: 0 } .world { --crash: var(--lost-pong) }
+.again { position: absolute; left: 50%; top: 330px; translate: -50% 0; visibility: hidden; border: 0; border-radius: 6px; padding: 12px 26px; background: #f3e9d8; color: #2a1a17; font: 650 18px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer } .arcade { z-index: 3 } .arcade .beside { position: absolute !important; inset: -160px -50vw !important; z-index: -1 }
+.wreck { position: absolute; left: 63%; width: 210px; margin-left: -105px; overflow: visible; visibility: hidden }
+@keyframes drops { 62% { translate: 0 var(--falls); rotate: calc(var(--lies)*.8); animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 78% { translate: 0 calc(var(--falls) - 26px); rotate: calc(var(--lies)*1.1); animation-timing-function: cubic-bezier(.6, 0, .8, .4) } to { translate: 0 var(--falls); rotate: var(--lies) } }
+@keyframes snaps { from { scale: 1 1; rotate: 0deg } 12% { scale: 1 .34; rotate: 24deg } 35% { scale: 1 .3; rotate: -17deg } 62% { scale: 1 .3; rotate: 9deg } to { scale: 1 .3; rotate: 0deg } }
+@keyframes one-rope { 0% { rotate: 0deg; animation-timing-function: cubic-bezier(.5, 0, .8, .6) } 30% { rotate: -38deg; animation-timing-function: ease-in-out } 52% { rotate: -19deg; animation-timing-function: ease-in-out } 72% { rotate: -31deg; animation-timing-function: ease-in-out } to { rotate: -26deg } }
+@keyframes no-rope { from { rotate: -26deg; translate: 0 } to { rotate: -74deg; translate: -260px 3000px; visibility: hidden } } @keyframes there { from { visibility: hidden } to { visibility: visible } }
+@keyframes splash-down { from { visibility: visible; translate: 60px -700px } 70% { translate: 0 74px; animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 86% { translate: 0 -16px } to { visibility: visible; translate: 0 } }
+@container style(--crash: 1) {
+  .hangs:not(.cabinet) > :not(i) { animation: drops 1.25s var(--late) cubic-bezier(.55, 0, .9, .5) both } .hangs > i, .cabinet::before, .cabinet::after { transform-origin: 50% 0; animation: snaps 2.4s var(--late) ease-out both }
+  .cabinet::before { animation-delay: 1.9s } .cabinet::after { animation-delay: 4s }
+  .screen { transform-origin: calc(100% - 90px) -150px; animation: one-rope 2.1s 1.9s both, no-rope 1.5s 4s cubic-bezier(.55, 0, .9, .5) forwards }
+  .again { animation: there 1ms 5.4s both } .wreck { animation: splash-down 1.3s 5.3s cubic-bezier(.55, 0, .9, .5) both }
+}
+.posters { margin-top: 240px; max-width: 1040px } .line { display: grid; grid-template-columns: 1fr 1fr; gap: 0 60px; margin-top: 60px; border-top: 2px solid #f3e9d84d } .poster a { display: block } .poster img { display: block; width: 100%; height: auto; border-radius: 10px }
 .pool { margin-top: 240px; max-width: 1100px; height: 800px } .pool h2 { padding-top: 80px } .tank { position: absolute; inset: 0 20px 50px; overflow: hidden; border-radius: 0 0 46px 46px }
 /* The glass, and the light on it. */
 .tank::after { content: ''; position: absolute; inset: 250px 0 0; border: 3px solid #f3e9d83d; border-top: 0; border-radius: 0 0 46px 46px; background: linear-gradient(90deg, #fff0 2%, #ffffff1f 3.500%, #ffffff14 6%, #fff0 7.500%); pointer-events: none }
 .blood-back { background: #7d0f1c } .blood-rim { background: #ff7a5c } .blood-front { background: linear-gradient(#e8202e 360px, #b01420 460px, #5a0a12 700px, #2a0509) }
 .blood-fall { width: 22px; height: 31px; background: #e8202e; clip-path: path('M11 0C13 8 21 13 21 20.500A10 10 0 0 1 1 20.500C1 13 9 8 11 0Z') } .blood-splash { width: 11px; height: 11px; border-radius: 50%; background: #ff5a48 }
-.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc((100dvh - 118px)*var(--at) + 20px); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; transform: rotate(calc(var(--turn1-new)*.9deg)); transition: transform .17s linear }
+.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc(70vh*var(--at) + 12vh); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; transform: rotate(calc(var(--turn1-new)*.9deg)); transition: transform .17s linear }
 /* Picked up, a thing is a little larger, and lands again when it's let go. */
 .ball-thing > svg, .drop-thing > svg, .coin-thing > svg { scale: calc(1 + .16*var(--held)); transition: scale .35s cubic-bezier(.3, 1.9, .5, 1); overflow: visible } .ball-thing { --held: var(--ball-held) } .drop-thing { --held: var(--drop-held) } .coin-thing { --held: var(--coin-held) }
 .ball-grip, .drop-grip, .coin-grip { cursor: grab } .ball-grip:active, .drop-grip:active, .coin-grip:active { cursor: grabbing }

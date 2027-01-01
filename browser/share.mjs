@@ -22,7 +22,7 @@ const pages = {
         act: async p => { await p.mouse.move(640, 300); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, 20); await p.waitForTimeout(30); } await p.waitForTimeout(260); },
     },
     pong: {
-        say: ["Pong,", "in CSS."], css: "form>*:not(.field){display:none!important}body{display:block!important}.field{position:absolute!important;left:500px;top:110px;zoom:1}",
+        say: ["Pong,", "in CSS."], css: "form>*:not(:has(.field)){display:none!important}body{display:block!important}.field{position:absolute!important;left:500px;top:110px;zoom:1}",
         act: async p => { await p.locator(".start").click(); await p.mouse.move(900, 250); await p.waitForTimeout(3300); },
     },
     cards: {
