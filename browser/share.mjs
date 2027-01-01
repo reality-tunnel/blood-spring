@@ -17,12 +17,16 @@ const pages = {
         say: ["Colour", "on springs."], css: "form{display:none!important}body{display:block!important}.wall{position:absolute!important;left:400px;top:46px;zoom:1.52}",
         act: async p => { await p.evaluate(() => { document.querySelector("#go-1").checked = true; }); await at(p, 130); },
     },
+    hang: {
+        say: [], css: ".top h1{zoom:1.1}.lamps{margin-top:-300px!important;border:0!important}",
+        act: async p => { await p.mouse.move(640, 300); for (let i = 0; i < 5; i++) { await p.mouse.wheel(0, 20); await p.waitForTimeout(30); } await p.waitForTimeout(260); },
+    },
     pong: {
-        say: ["Pong,", "in CSS."], css: "form>*:not(.court){display:none!important}body{display:block!important}.court{position:absolute!important;left:500px;top:110px;zoom:1}",
+        say: ["Pong,", "in CSS."], css: "form>*:not(:has(.field)){display:none!important}body{display:block!important}.field{position:absolute!important;left:500px;top:110px;zoom:1}",
         act: async p => { await p.locator(".start").click(); await p.mouse.move(900, 250); await p.waitForTimeout(3300); },
     },
     cards: {
-        say: ["A deck of cards", "on springs."], css: "form{visibility:hidden}.scene{position:absolute!important;left:552px;top:70px;zoom:1.02}.say{color:#eef0e6}.say+.say{color:#eef0e6}.small{color:#f0d58a!important}",
+        say: ["A deck of cards", "on springs."], css: "form{visibility:hidden}.scene{position:absolute!important;left:552px;top:70px;zoom:1.02}.say{color:#eef0e6}.say+.say{color:#eef0e6}",
         act: async p => { await p.evaluate(() => { document.querySelector("#open-1").checked = true; document.body.offsetWidth; for (const a of document.getAnimations()) a.finish(); }); },
     },
     trailer: {
@@ -34,12 +38,11 @@ const b = await pw.chromium.launch({ args: ["--use-angle=metal", "--enable-gpu",
 await Promise.all((names.length ? names : Object.keys(pages)).map(async name => {
     const { say, css, act } = pages[name], p = await b.newPage({ viewport: { width: 1280, height: 640 } });
     await p.goto(pathToFileURL(resolve(`demo/${name}.html`)).href);
-    await p.addStyleTag({ content: `.say{position:absolute!important;left:48px;margin:0;z-index:9;font:400 84px/1.08 ui-serif,Georgia,serif!important;color:#f3e9d8;white-space:nowrap}.small{font-size:38px!important;color:#ff8d7a}${css}` });
-    await p.evaluate(([say, one]) => {
-        const tall = say.length * 91 + (one ? 0 : 76), top = 320 - tall / 2;
+    await p.addStyleTag({ content: `.say{position:absolute!important;left:48px;margin:0;z-index:9;font:400 84px/1.08 ui-serif,Georgia,serif!important;color:#f3e9d8;white-space:nowrap}${css}` });
+    await p.evaluate(([say]) => {
+        const tall = say.length * 91 + 0, top = 320 - tall / 2;
         say.forEach((t, i) => document.body.insertAdjacentHTML("beforeend", `<div class=say style="top:${top + i * 91}px">${t}</div>`));
-        if (!one) document.body.insertAdjacentHTML("beforeend", `<div class="say small" style="top:${top + say.length * 91 + 30}px">Not a drop of JavaScript.</div>`);
-    }, [say, say.length == 1]);
+    }, [say]);
     await act(p); await p.waitForTimeout(200);
     await p.screenshot({ path: `assets/share-${name}.jpg`, type: "jpeg", quality: 90 });
 }));

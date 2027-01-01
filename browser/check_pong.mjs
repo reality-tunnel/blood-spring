@@ -4,7 +4,7 @@ const [which, seconds = "20", miss, slow] = process.argv.slice(2), play = await 
 const browser = await play[which].launch(), page = await browser.newPage({ viewport: { width: 900, height: 640 } });
 await page.goto("file://" + process.cwd() + "/demo/pong.html");
 if (slow) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +slow });
-const box = await page.locator(".court").boundingBox();
+const box = await page.locator(".field").boundingBox();
 await page.evaluate(() => {
     const e = document.querySelector(".ball"), names = ["x", "y", "vx", "vy", "cpu", "us", "them"]; window.rounds = []; window.frames = 0;
     const tick = () => { frames++; const s = getComputedStyle(e), now = names.map(n => +(+s.getPropertyValue(`--${n}-new`)).toFixed(3)), old = names.map(n => +(+s.getPropertyValue(`--${n}`)).toFixed(3)), key = now.join(); if (!rounds.length || now.some((x, i) => Math.abs(x - rounds.at(-1).now[i]) > .05)) rounds.push({ key, now, old, me: +s.getPropertyValue("--me"), t: performance.now() }); requestAnimationFrame(tick); }; tick();

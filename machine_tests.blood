@@ -4,9 +4,9 @@ test "each number has two boxes, and stays where they are unless it's its turn" 
     let p = empty()
     p.machine(".m", ":root", 0.2, [Step { name: "twice", is: "2*var(--n)" }], [Cell { name: "n", start: 1.0, low: 0.0, high: 100.0, next: "calc(var(--twice) + 1)" }]) { p => p.put("b", "x") }
     assert p.wrong == ""
-    assert p.css.contains("@keyframes m1{0%{--m1:1}25%{--m1:3}50%{--m1:2}75%{--m1:3}}") && p.css.contains(":root .m1{animation:m1 0.2s steps(1) .1s infinite}")
+    assert p.css.contains("@keyframes m1{0%{--m1:1}50%{--m1:2}}") && p.css.contains(":root .m1{animation:m1 0.2s steps(1) .1s infinite}")
     // Where the box is when the number is low is the end of its way through the view.
-    assert p.css.contains("@keyframes up-n-new{from{--n-new-up:100}to{--n-new-up:0}}") && p.css.contains(".m1-n-new{top:calc((var(--n-new) - 0)*10px + .0078px);view-timeline:--n-new-box block}")
+    assert p.css.contains("@keyframes up-n-new{from{--n-new-up:100}to{--n-new-up:0}}") && p.css.contains(".m1-n-new{top:calc((var(--n-new) - 0)*40px + .0078px);view-timeline:--n-new-box block}")
     assert p.css.contains(".m1-old{--n:var(--n-up)}") && p.css.contains(".m1-new{--n-new:var(--n-new-up)}")
     assert p.css.contains("@container style(--m1:1){.m1-old{--n:var(--n-new-up)}}") && p.css.contains("@container style(--m1:2){.m1-new{--n-new:clamp(0,calc(var(--twice) + 1),100)}}")
     assert p.css.contains("@container style(--m1:0){.m1-old{--n:1}}") && p.css.contains(".m1-steps{--twice:calc(2*var(--n))}")
@@ -19,4 +19,36 @@ test "a machine that can't run is refused" {
         p.machine(".m", ":root", every, [], [Cell { name: "n", start, low: 0.0, high, next: "0" }]) { _ => () }
         assert p.wrong.starts_with(".m") && p.body == ""
     }
+}
+
+test "no two cells of a page share a name" {
+    let p = empty()
+    for _ in 0u64..2 { p.machine(".m", ":root", 0.2, [], [Cell { name: "n", low: 0.0, high: 1.0, next: "0" }]) { _ => () } }
+    assert p.wrong.contains("another cell `n`")
+}
+
+test "what can be thrown has its corner in its middle when it starts" {
+    let p = empty()
+    p.throws("a", wide: 900.0, high: 480.0, size: 80.0, x: 200.0, y: 100.0) { p => p.put("b", "x") }
+    assert p.wrong == "" && p.body.contains("<div class=a-thing><b>x</b></div><div class=a-box><div class=a-grip></div><i></i></div>")
+    // The corner of a box of 2400 by 2400, six times as large, is a palm's width right of and below the thing.
+    assert p.css.contains("@container style(--m1:0){.m1-old{--a-ww:2400;--a-hh:2400;--a-x:200;--a-y:100;--a-vx:0;--a-vy:0;--a-ox:${exact(200.0 + PALM - HAND * GRIP)};--a-oy:${exact(100.0 + PALM - HAND * GRIP)}}}")
+    assert p.css.contains(".a-hand:has(.a-grip:active){--a-held:1}")
+}
+
+test "a liquid is level when nothing moves it, and keeps within its walls" {
+    let p = empty()
+    p.liquid("sea", waves: 3, level: 200.0, drip_from: 50.0) { _ => () }
+    assert p.wrong == "" && p.body.starts_with("<div class=sea-tank>") && p.body.ends_with("</div>")
+    // At the left wall every wave is at its highest, and at the right one they take turns.
+    assert p.css.contains("polygon(0% calc(200px + var(--sea-h1)*1px + var(--sea-h2)*1px + var(--sea-h3)*1px),") && p.css.contains("100% calc(200px + var(--sea-h1)*-1px + var(--sea-h2)*1px + var(--sea-h3)*-1px),100% 100%,0 100%)")
+    assert p.css.contains("--sea-a1:0;--sea-v1:0;")
+}
+
+test "a number that is told can be heard further out" {
+    let p = empty()
+    let lost = News { name: "lost" }
+    p.listens(".all", [lost.clone()]) { p => p.div(".deep") { p => p.tells(lost, "var(--x)") } }
+    assert p.wrong == "" && p.body == "<div class=n1><div class=\"all\"><div class=\"deep\"><div class=tells><u class=tells-lost></u></div></div></div></div>"
+    assert p.css.contains(".n1{timeline-scope:--lost-box}.n1>*{animation:up-lost linear both;animation-timeline:--lost-box}") && p.css.contains(".tells-lost{top:calc((clamp(0,var(--x),1) - 0)*4000px + .0078px);view-timeline:--lost-box block}")
 }

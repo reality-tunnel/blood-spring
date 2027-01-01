@@ -13,7 +13,7 @@ Also an often overlooked feature in CSS is using matrices for buttery smooth tra
 
 blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/blood) and spits out a single HTML file without a drop of JavaScript. Real spring physics, working GPTs, animate 20,000 dom elements! Whatever all in CSS.
 
-**[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[cover flow](https://reality-tunnel.github.io/blood-spring/flow.html)** · **[wave](https://reality-tunnel.github.io/blood-spring/wave.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
+**[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[cover flow](https://reality-tunnel.github.io/blood-spring/flow.html)** · **[wave](https://reality-tunnel.github.io/blood-spring/wave.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
 
 ## Give this to your agent
 
@@ -27,6 +27,8 @@ The comments are the docs. Start with page.blood, then what you need:
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs
   machine.blood numbers that go on by themselves, for games
+  throw.blood   things to grab and throw
+  liquid.blood  a tank of something
   gpt/          a GPT in CSS. `just learn lines.txt` trains it on your own lines
 Copy the nearest demo: demo/cards.blood, demo/flow.blood, demo/wave.blood, gpt/finish.blood.
 Write demo/mine.blood with `namespace mine`, run `just page mine`, open demo/mine.html.

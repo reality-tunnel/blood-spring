@@ -1,0 +1,70 @@
+/// Things that can be grabbed with the mouse and thrown.
+///
+/// The only thing a browser lets everybody drag without a script is the corner of a box that can be
+/// resized. So under each thing lies such a box, scaled up until its corner is as large as a hand, and
+/// its size says where the hand is. While the corner is held the thing goes with it. Let go, it keeps
+/// the speed it had, falls, and bounces off the walls, as numbers of a machine.
+///
+/// Needs what a machine needs, and a mouse: touch screens have no such corner.
+namespace page
+
+/// A thing of `size` pixels in a room of `wide` by `high`. It starts with its middle at `x`, `y`. `falls` is how many
+/// pixels a round it gets faster, and `bounce` how much of its speed is left after a wall.
+pub struct Thrown { pub wide: f64, pub high: f64, pub size: f64, pub x: f64, pub y: f64, pub falls: f64 = 7.0, pub bounce: f64 = 0.72 }
+
+/// How much the corner is scaled, and how far its middle is from the edge of the box.
+const GRIP: f64 = 6.0
+const PALM: f64 = 42.0
+
+/// How large the box is at the start, in its own pixels. Each time the thing is carried it gets larger or smaller
+/// by as much, so there has to be room for many times.
+const HAND: f64 = 2400.0
+
+/// Has to be directly in an element that is `wide` by `high`, is positioned and hides what sticks out.
+pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) {
+    let r = t.size / 2.0
+    for end in ["w", "h"] {
+        p.css("@property --$name-$end{syntax:\"<number>\";inherits:true;initial-value:${exact(HAND)}}@keyframes $name-$end{from{--$name-$end:${exact(LONG)}}to{--$name-$end:0}}")
+    }
+    p.css("@property --$name-held{syntax:\"<number>\";inherits:true;initial-value:0}")
+    p.css(".$name-hand{position:absolute;inset:0;timeline-scope:--$name-right,--$name-down;pointer-events:none}.$name-hand:has(.$name-grip:active){--$name-held:1}")
+    p.css(".$name-reads{animation:$name-w linear both,$name-h linear both;animation-timeline:--$name-right,--$name-down}")
+    p.body.push("<div class=$name-hand><div class=$name-reads>")
+    p.machine(".$name-machine", ":root", 0.1, [
+        // It's in the hand while the corner is pressed. Safari forgets that if the mouse is quick, but then the box
+        // is still being dragged.
+        Step { name: "$name-in", is: "max(var(--$name-held),${more("max(var(--$name-w) - var(--$name-ww),var(--$name-ww) - var(--$name-w),var(--$name-h) - var(--$name-hh),var(--$name-hh) - var(--$name-h))", ".3")})" }
+        // Where the hand is, and where the thing would be without it.
+        Step { name: "$name-hx", is: "clamp(${exact(r)},var(--$name-ox) + var(--$name-w)*${exact(GRIP)} - ${exact(PALM)},${exact(t.wide - r)})" }
+        Step { name: "$name-hy", is: "clamp(${exact(r)},var(--$name-oy) + var(--$name-h)*${exact(GRIP)} - ${exact(PALM)},${exact(t.high - r)})" }
+        Step { name: "$name-fall", is: "var(--$name-vy) + ${exact(t.falls)}" }
+        Step { name: "$name-side", is: "max(${more(exact(r), "var(--$name-x) + var(--$name-vx)")},${more("var(--$name-x) + var(--$name-vx)", exact(t.wide - r))})" }
+        Step { name: "$name-floor", is: more("var(--$name-y) + var(--$name-fall)", exact(t.high - r)) }
+        Step { name: "$name-roof", is: more(exact(r), "var(--$name-y) + var(--$name-fall)") }
+        // What hits the floor slowly stays there.
+        Step { name: "$name-hard", is: more("var(--$name-fall)", exact(t.falls * 2.2)) }
+        Step { name: "$name-nx", is: "var(--$name-in)*var(--$name-hx) + (1 - var(--$name-in))*clamp(${exact(r)},var(--$name-x) + var(--$name-vx),${exact(t.wide - r)})" }
+        Step { name: "$name-ny", is: "var(--$name-in)*var(--$name-hy) + (1 - var(--$name-in))*clamp(${exact(r)},var(--$name-y) + var(--$name-fall),${exact(t.high - r)})" }
+    ], [
+        Cell { name: "$name-ww", start: HAND, low: 0.0, high: LONG, next: "var(--$name-w)" }
+        Cell { name: "$name-hh", start: HAND, low: 0.0, high: LONG, next: "var(--$name-h)" }
+        Cell { name: "$name-x", start: t.x, low: 0.0, high: t.wide, next: "var(--$name-nx)" }
+        Cell { name: "$name-y", start: t.y, low: 0.0, high: t.high, next: "var(--$name-ny)" }
+        Cell { name: "$name-vx", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hx) - var(--$name-x)) + (1 - var(--$name-in))*var(--$name-vx)*(1 - ${exact(1.0 + t.bounce)}*var(--$name-side))*(1 - .06*var(--$name-floor)))" }
+        Cell { name: "$name-vy", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hy) - var(--$name-y)) + (1 - var(--$name-in))*var(--$name-fall)*(1 - var(--$name-floor)*(1 + ${exact(t.bounce)}*var(--$name-hard)) - ${exact(1.0 + t.bounce)}*var(--$name-roof)))" }
+        // The box stays where it is while it's held. Otherwise its corner goes with the thing.
+        Cell { name: "$name-ox", start: t.x + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-ox) + (1 - var(--$name-in))*(var(--$name-nx) + ${exact(PALM)} - var(--$name-w)*${exact(GRIP)}))" }
+        Cell { name: "$name-oy", start: t.y + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-oy) + (1 - var(--$name-in))*(var(--$name-ny) + ${exact(PALM)} - var(--$name-h)*${exact(GRIP)}))" }
+    ]) { p =>
+        p.body.push("<div class=$name-thing>")
+        inside(mut p)
+        p.body.push("</div><div class=$name-box><div class=$name-grip></div><i></i></div>")
+    }
+    p.body.push("</div></div>")
+    // In the hand it is where the hand is, now and not at the next round.
+    p.css(".$name-thing{position:absolute;left:-${exact(r)}px;top:-${exact(r)}px;width:${exact(t.size)}px;height:${exact(t.size)}px;transition:transform .1s linear;--$name-sx:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-ox-new) + var(--$name-w)*${exact(GRIP)} - ${exact(PALM)},${exact(t.wide - r)}) + (1 - var(--$name-in))*var(--$name-x-new));--$name-sy:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-oy-new) + var(--$name-h)*${exact(GRIP)} - ${exact(PALM)},${exact(t.high - r)}) + (1 - var(--$name-in))*var(--$name-y-new));transform:translate(calc(var(--$name-sx)*1px),calc(var(--$name-sy)*1px)) rotate(calc(var(--$name-sx)*${exact(57.3 / r)}deg))}")
+    p.css(".$name-hand:has(.$name-grip:active) :is(.$name-thing,.$name-box){transition:none}")
+    p.css(".$name-box{position:absolute;left:0;top:0;width:${exact(LONG)}px;height:${exact(LONG)}px;display:grid;grid-template:auto 1fr/auto 1fr;overflow:hidden;contain:strict;transform-origin:0 0;transform:translate(calc(var(--$name-ox-new)*1px),calc(var(--$name-oy-new)*1px)) scale(${exact(GRIP)});transition:transform .1s linear}")
+    // Only the corner is there for the mouse, and nobody sees it.
+    p.css(".$name-grip{width:${exact(HAND)}px;height:${exact(HAND)}px;min-width:20px;min-height:20px;max-width:${exact(LONG)}px;max-height:${exact(LONG)}px;resize:both;overflow:hidden;opacity:0;pointer-events:auto;clip-path:inset(calc(100% - 14px) 0 0 calc(100% - 14px))}.$name-grip:active{clip-path:none}.$name-box i{grid-area:2/2;width:0;height:0;view-timeline:--$name-right inline,--$name-down block}")
+}

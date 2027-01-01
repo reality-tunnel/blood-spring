@@ -1,6 +1,6 @@
 namespace page
 
-fn empty() -> Page { Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, wrong: "" } }
+fn empty() -> Page { Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" } }
 
 test "a clock runs from the first change to the last and holds between" {
     let p = empty()

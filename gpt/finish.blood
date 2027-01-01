@@ -51,7 +51,7 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
     let signs = [i for i in 0..end if keys.contains(m.letters[i..i + 1])]
     page.write("CSS that writes CSS") { p =>
         p.icon(dream.ICON, "icon.png")
-        p.share("Press a few letters and this style sheet finishes your CSS. There's a GPT in it. Not a drop of JavaScript.", "${dream.SITE}finish.html", "${dream.SITE}share-finish.jpg")
+        p.share("Press a few letters and this style sheet finishes your CSS. There's a GPT in it.", "${dream.SITE}finish.html", "${dream.SITE}share-finish.jpg")
         p.css("/* ${m.p.len()} numbers, trained in Blood on open-source style sheets. No script: this style sheet thinks, in CSS, about CSS. */")
         p.css(LOOK)
         // Long functions go on in a second line, after a real space.

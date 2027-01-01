@@ -26,7 +26,7 @@ pub fn Page.stops(mut p: Page, name: str, n: u64) {
     p.turning = name.clone()
     p.stations = n
     // Stop by stop, so that an arrow key finds the next stop.
-    for s in 0..n { for t in 0..TURNS { p.body.push("<input type=radio name=$name id=$name-$t-$s class=\"stop turn-$t at-$s\"${if t == 0 && s == 0 { " checked" } else { "" }}>") } }
+    for s in 0..n { for t in 0..TURNS { p.body.push("<input type=radio name=$name id=$name-$t-$s tabindex=0 class=\"stop turn-$t at-$s\"${if t == 0 && s == 0 { " checked" } else { "" }}>") } }
     p.css("input.stop{position:absolute;opacity:0;pointer-events:none}")
     for t in 0..TURNS {
         p.css("@property --goal$t{syntax:\"<number>\";inherits:true;initial-value:${if t == 0 { "0" } else { WAITING }}}@property --gone$t{syntax:\"<number>\";inherits:false;initial-value:1}")
