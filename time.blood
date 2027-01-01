@@ -1,0 +1,197 @@
+/// What happens when, without anyone clicking.
+///
+///     p.play(".title", [
+///         { look: "opacity: 0; translate: 0 40px" }
+///         { at: 2.0, takes: 0.5, look: "opacity: 1; translate: 0 0", ease: "ease-out" }
+///         { at: 6.0, look: "opacity: 0; translate: 0 -40px", spring: "pull: 300; drag: 20" }
+///     ])
+namespace page
+
+/// From `at` on, in seconds, something turns into `look`, and then it stays so. A `spring` says by itself
+/// how long it `takes`.
+pub struct Cue { pub at: f64 = 0.0, pub takes: f64 = 0.0, pub look: str, pub ease: str = "ease", pub spring: str = "" }
+
+fn seconds(x: f64) -> str { "${spring.decimal((x * 1000.0).round().to_i64(), 3)}s" }
+
+/// How much of `all` is over at `x`, for `@keyframes`.
+fn percent(x: f64, all: f64) -> str { "${spring.decimal((x / all * 10_000_000.0).round().to_i64(), 5)}%" }
+
+/// The properties that a look is about, in their order.
+fn about(look: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in look.split(";") {
+        let colon = one.find(":") catch { NotFound => continue }
+        out.push(one[0..colon].trim().clone())
+    }
+    out.sort()
+    out
+}
+
+/// The cues with their springs worked out, or nothing if they can't be played one after the other.
+fn Page.ready(mut p: Page, selector: str, cues: [Cue]) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    for i in 0..cues.len() {
+        let c = cues[i].clone()
+        if c.spring != "" {
+            let s = one_spring(c.spring) catch { Broken { why } => { p.wrong = "$selector: $why"; return [] } }
+            c.takes = s.ms.to_f64() / 1000.0
+            c.ease = s.css()
+        }
+        if i > 0 {
+            let before = out[i - 1].at + out[i - 1].takes
+            // Times add up with a rounding in the last digits.
+            if c.at < before - 0.0005 { p.wrong = "$selector: what starts at ${seconds(c.at)} can't, because what came before takes until ${seconds(before)}"; return [] }
+            if about(c.look) != about(out[i - 1].look) { p.wrong = "$selector: every look has to say the same properties, or some of them would jump: `${c.look}`"; return [] }
+        } else if c.at != 0.0 || c.takes != 0.0 { p.wrong = "$selector: the first look is there from the start, so it has no time"; return [] }
+        out.push(c)
+    }
+    if out.len() < 2 { p.wrong = "$selector: it takes two looks to change" }
+    out
+}
+
+fn one_spring(text: str) -> spring.Curve fails { Broken } {
+    try {
+        let b = scene.blocks("opens { $text }")?
+        let f = scene.feel(b[0])?
+        spring.Spring { stiffness: f.pull, damping: f.drag }.curve(0.002)?
+    } catch { scene.Unclear { why, .. } | spring.TooHard { why } => fail Broken { why } }
+}
+
+/// The ways from one look to the next as `@keyframes`, from second `start` on and for `long` seconds.
+fn Page.frames(mut p: Page, all: [Cue], start: f64, long: f64) -> str {
+    p.plays += 1
+    let out = "@keyframes play${p.plays}{0%{${all[0].look}"
+    let last = all[0].clone()
+    for c in all[1..all.len()] {
+        let end = last.at + last.takes
+        if c.at > std.f64.max(end, start) + 0.0005 { out.push("}${percent(c.at - start, long)}{${last.look}") }
+        // A browser ignores a `var()` here, so that one stands on the element.
+        if !c.ease.contains("var(") { out.push(";animation-timing-function:${c.ease}") }
+        out.push("}${percent(std.f64.min(c.at + std.f64.max(c.takes, 0.001) - start, long), long)}{${c.look}")
+        last = c.clone()
+    }
+    if last.at + last.takes < start + long - 0.0015 { out.push("}to{${last.look}") }
+    p.css("$out}}")
+    "play${p.plays}"
+}
+
+/// The `var()` that all changes go by, if any does.
+fn Page.shared(mut p: Page, selector: str, all: [Cue]) -> str {
+    let out = ""
+    for c in all { if c.ease.contains("var(") { out = c.ease.clone() } }
+    if out != "" { for c in all[1..all.len()] { if c.ease != out { p.wrong = "$selector: with `$out` all changes have to go by it, because browsers only take it for the whole" } } }
+    if out == "" { "linear" } else { out }
+}
+
+/// Plays once, from the moment the page is there. Its clock starts with the first change and ends with the
+/// last: what stands still afterwards costs nothing. One clock for each element, because many short ones
+/// that wait cost more than one that runs.
+pub fn Page.play(mut p: Page, selector: str, cues: [Cue]) {
+    let all = p.ready(selector, cues)
+    if p.wrong != "" { return }
+    let ease = p.shared(selector, all)
+    if p.wrong != "" { return }
+    let start = all[1].at
+    let last = all[all.len() - 1]
+    let long = std.f64.max(last.at + last.takes - start, 0.001)
+    let name = p.frames(all, start, long)
+    p.css("$selector{animation:$name ${seconds(long)} $ease ${seconds(start)} both}")
+    // Whoever wants less motion sees the same things at the same times, without the ways between.
+    p.css("@media (prefers-reduced-motion:reduce){$selector{animation-timing-function:step-end}}")
+}
+
+/// Plays again every `again` seconds. The last look has to be the first one, or it jumps.
+pub fn Page.repeat(mut p: Page, selector: str, again: f64, cues: [Cue]) {
+    let all = p.ready(selector, cues)
+    if p.wrong != "" { return }
+    let ease = p.shared(selector, all)
+    if p.wrong != "" { return }
+    let last = all[all.len() - 1]
+    if last.at + last.takes > again + 0.0005 { p.wrong = "$selector: it takes until ${seconds(last.at + last.takes)}, but starts again after ${seconds(again)}"; return }
+    let name = p.frames(all, 0.0, again)
+    p.css("$selector{animation:$name ${seconds(again)} $ease infinite}")
+    p.css("@media (prefers-reduced-motion:reduce){$selector{animation:none}}")
+}
+
+/// Which of `n` moments are needed, if `straight(i, j)` says whether a straight line from `i` to `j` is
+/// good enough for all between them.
+fn needed(n: u64, straight: (u64, u64) -> bool) -> Vec<u64> {
+    let keep: Vec<u64> = [0]
+    let i: u64 = 0
+    while i + 1 < n {
+        let j = i + 1
+        while j + 1 < n && straight(i, j + 1) { j += 1 }
+        keep.push(j)
+        i = j
+    }
+    keep
+}
+
+/// How a worked-out motion is played: again every `again` seconds and never more than `within` so many
+/// pixels off. `arm` is how far the thing reaches from its middle, `eye` how far away the eye is, if it has a perspective.
+pub struct Round { pub again: f64, pub arm: f64, pub within: f64 = 0.5, pub eye: f64 = 1.0e9 }
+
+/// Any motion at all: where it is at moments of equal length, worked out however you like. It gets as few
+/// keyframes as it takes to keep the promise at each of these moments.
+///
+///     p.follow(".fish", places, again: 8.0, arm: 40.0)
+pub fn Page.follow(mut p: Page, selector: str, way: [Pose], r: Round) {
+    let n = way.len()
+    if n < 2 { p.wrong = "$selector: it takes two places to move"; return }
+    let keep = needed(n, { i, j =>
+        for k in i + 1..j {
+            let t = (k - i).to_f64() / (j - i).to_f64()
+            if way[i].towards(way[j], t).way(way[k], r.arm, r.eye, 0.0) > r.within { return false }
+        }
+        true
+    })
+    p.plays += 1
+    p.css("@keyframes play${p.plays}{${page.join(keep.len(), "") { k => "${percent(keep[k].to_f64(), (n - 1).to_f64())}{transform:${way[keep[k]].brief(way)}}" }}}$selector{animation:play${p.plays} ${seconds(r.again)} linear infinite;will-change:transform}")
+    p.css("@media (prefers-reduced-motion:reduce){$selector{animation:none}}")
+}
+
+/// The same for a colour: `property` goes through all of `colors`, never more than half of what one can
+/// see away from them.
+pub fn Page.glow(mut p: Page, selector: str, again: f64, property: str, colors: [str]) {
+    let n = colors.len()
+    if n < 2 { p.wrong = "$selector: it takes two colours to change"; return }
+    let way: Vec<color.Color> = []
+    for c in colors { way.push(color.of(c) catch { color.Unknown { why } => { p.wrong = "$selector: $why"; return } }) }
+    let keep = needed(n, { i, j =>
+        for k in i + 1..j { if way[i].to(way[j], (k - i).to_f64() / (j - i).to_f64()).apart(way[k]) > scene.TINT { return false } }
+        true
+    })
+    p.plays += 1
+    p.css("@keyframes play${p.plays}{${page.join(keep.len(), "") { k => "${percent(keep[k].to_f64(), (n - 1).to_f64())}{$property:${way[keep[k]].css()}}" }}}$selector{animation:play${p.plays} ${seconds(again)} linear infinite}")
+}
+
+fn Pose.towards(a: Pose, b: Pose, t: f64) -> Pose {
+    Pose { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, turn_y: a.turn_y + (b.turn_y - a.turn_y) * t, turn_x: a.turn_x + (b.turn_x - a.turn_x) * t, turn: a.turn + (b.turn - a.turn) * t, wide: a.wide + (b.wide - a.wide) * t, high: a.high + (b.high - a.high) * t }
+}
+
+/// The pose as CSS, with only those functions that any of `all` needs.
+fn Pose.brief(a: Pose, all: [Pose]) -> str {
+    let (deep, over, down, round, sized) = (false, false, false, false, false)
+    for q in all {
+        if q.z != 0.0 { deep = true }
+        if q.turn_y != 0.0 { over = true }
+        if q.turn_x != 0.0 { down = true }
+        if q.turn != 0.0 { round = true }
+        if q.wide != 1.0 || q.high != 1.0 { sized = true }
+    }
+    let out = if deep { "translate3d(${short(a.x)}px,${short(a.y)}px,${short(a.z)}px)" } else { "translate(${short(a.x)}px,${short(a.y)}px)" }
+    if over { out.push(" rotateY(${short(a.turn_y)}deg)") }
+    if down { out.push(" rotateX(${short(a.turn_x)}deg)") }
+    if round { out.push(" rotate(${short(a.turn)}deg)") }
+    if sized { out.push(if a.wide == a.high { " scale(${factor(a.wide)})" } else { " scale(${factor(a.wide)},${factor(a.high)})" }) }
+    out
+}
+
+fn factor(x: f64) -> str { spring.decimal((x * 1000.0).round().to_i64(), 3) }
+
+/// Makes an element of a fixed size, in the middle of the window, as large as the window allows.
+pub fn Page.fit(mut p: Page, selector: str, wide: u64, high: u64) {
+    p.css("@property --wide{syntax:\"<length>\";inherits:true;initial-value:${wide}px}@property --high{syntax:\"<length>\";inherits:true;initial-value:${high}px}:root{--wide:100vw;--high:100vh}html,body{height:100%;margin:0;overflow:hidden}")
+    // A length through a length is a number only by way of an angle.
+    p.css("$selector{position:absolute;left:50%;top:50%;width:${wide}px;height:${high}px;margin:-${high / 2}px 0 0 -${wide / 2}px;overflow:hidden;scale:min(tan(atan2(var(--wide),${wide}px)),tan(atan2(var(--high),${high}px)))}")
+}

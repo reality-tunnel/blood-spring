@@ -1,0 +1,131 @@
+namespace page
+
+fn empty() -> Page { Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, wrong: "" } }
+
+test "a clock runs from the first change to the last and holds between" {
+    let p = empty()
+    p.play(".a", [Cue { look: "opacity:0" }, Cue { at: 2.0, takes: 1.0, look: "opacity:1", ease: "linear" }, Cue { at: 5.0, takes: 1.0, look: "opacity:0", ease: "ease-in" }])
+    assert p.wrong == ""
+    assert p.css.starts_with("@keyframes play1{0%{opacity:0;animation-timing-function:linear}25%{opacity:1}75%{opacity:1;animation-timing-function:ease-in}100%{opacity:0}}\n.a{animation:play1 4s linear 2s both}\n")
+}
+
+test "a clock that goes round starts at once and waits at its end" {
+    let p = empty()
+    p.repeat(".a", 10.0, [Cue { look: "opacity:0" }, Cue { at: 2.0, takes: 1.0, look: "opacity:1" }, Cue { at: 5.0, takes: 1.0, look: "opacity:0" }])
+    assert p.wrong == ""
+    assert p.css.starts_with("@keyframes play1{0%{opacity:0}20%{opacity:0;animation-timing-function:ease}30%{opacity:1}50%{opacity:1;animation-timing-function:ease}60%{opacity:0}to{opacity:0}}\n.a{animation:play1 10s linear infinite}\n")
+}
+
+test "a spring says how long it takes, and a var() stands on the element" {
+    let p = empty()
+    p.play(".a", [Cue { look: "scale:0" }, Cue { look: "scale:1", spring: "pull: 300; drag: 12" }])
+    let c = spring.Spring { stiffness: 300.0, damping: 12.0 }.curve(0.002)?
+    assert p.wrong == "" && p.css.contains(c.css()) && p.css.contains(" ${seconds(c.ms.to_f64() / 1000.0)} linear 0s both}")
+    p.play(".b", [Cue { look: "scale:0" }, Cue { takes: 1.0, look: "scale:1", ease: "var(--c)" }])
+    assert p.wrong == "" && p.css.contains("@keyframes play2{0%{scale:0}100%{scale:1}}") && p.css.contains(".b{animation:play2 1s var(--c) 0s both}")
+}
+
+test "cues that can't be played are refused" {
+    let there = Cue { look: "opacity:0" }
+    let all: Vec<Vec<Cue>> = [
+        [there.clone()]
+        [Cue { at: 1.0, look: "opacity:0" }, Cue { at: 2.0, look: "opacity:1" }]
+        [there.clone(), Cue { takes: 2.0, look: "opacity:1" }, Cue { at: 1.5, look: "opacity:0" }]
+        [there.clone(), Cue { takes: 1.0, look: "opacity:1;scale:2" }]
+        [there.clone(), Cue { look: "opacity:1", spring: "pull: 3" }]
+        [there.clone(), Cue { takes: 1.0, look: "opacity:1", ease: "var(--c)" }, Cue { at: 1.0, takes: 1.0, look: "opacity:0", ease: "ease" }]
+    ]
+    for cues in all { let p = empty(); p.play(".a", cues); assert p.wrong.starts_with(".a") && p.css == "" }
+    let p = empty()
+    p.repeat(".a", 1.0, [there.clone(), Cue { takes: 2.0, look: "opacity:1" }])
+    assert p.wrong.contains("starts again after 1s")
+}
+
+test "a way gets few keyframes and stays near every moment" {
+    let n: u64 = 400
+    let way: Vec<Pose> = [{ let t = i.to_f64() / 400.0 * 2.0 * std.f64.PI; Pose { x: std.f64.sin(t) * 200.0, y: std.f64.cos(2.0 * t) * 50.0, turn: std.f64.sin(t) * 30.0 } } for i in 0..n + 1]
+    let p = empty()
+    p.follow(".a", way, again: 4.0, arm: 40.0)
+    assert p.wrong == "" && p.css.contains(".a{animation:play1 4s linear infinite;will-change:transform}")
+    // Read back what was printed, and ask for the corner that is 40px out.
+    let inner = p.css[17..p.css.find("}}")?].clone()
+    let keys: Vec<(f64, f64, f64, f64)> = []
+    for one in inner.split("}") {
+        let n = one.replace("%{transform:translate(", " ").replace("px,", " ").replace("px) rotate(", " ").replace("deg)", "").trim().clone()
+        let w = scene.words(n)
+        keys.push((std.num.parse_f64(w[0])? / 100.0, std.num.parse_f64(w[1])?, std.num.parse_f64(w[2])?, std.num.parse_f64(w[3])?))
+    }
+    assert keys.len() > 10 && keys.len() < 60
+    let k: u64 = 1
+    for i in 0..n + 1 {
+        let t = i.to_f64() / n.to_f64()
+        while k + 1 < keys.len() && keys[k].0 < t { k += 1 }
+        let (a, b) = (keys[k - 1], keys[k])
+        let s = (t - a.0) / (b.0 - a.0)
+        let (sin, cos) = std.f64.sin_cos((a.3 + (b.3 - a.3) * s) * std.f64.PI / 180.0)
+        let (sine, cosine) = std.f64.sin_cos(way[i].turn * std.f64.PI / 180.0)
+        let x = a.1 + (b.1 - a.1) * s + 40.0 * cos - way[i].x - 40.0 * cosine
+        let y = a.2 + (b.2 - a.2) * s + 40.0 * sin - way[i].y - 40.0 * sine
+        assert std.f64.sqrt(x * x + y * y) <= 0.53
+    }
+}
+
+test "a glow keeps to its colours" {
+    let p = empty()
+    let all = [mix("#102a5c", "#ffd27a", (1.0 - std.f64.cos(i.to_f64() / 100.0 * std.f64.PI)) / 2.0) for i in 0u64..201]
+    p.glow(".a", 3.0, "fill", all)
+    assert p.wrong == "" && p.css.split("%{fill:oklab(").len() < 14 && p.css.contains("100%{fill:${color.of("#102a5c")?.css()}}")
+    p.glow(".a", 3.0, "fill", ["#fff", "pink"])
+    assert p.wrong.contains("pink")
+}
+
+test "a colour hangs on the spring of its part, also when nothing moves" {
+    let (html, text) = provide { std.tasks.PoolTasks } {
+        write("T") { p =>
+            p.toggle("go", "There", "Back")
+            p.springs("", "pull: 400; link: 300; drag: 14")
+            p.scene(".s", size: "100px 100px") { p =>
+                p.part(".a", size: "50px 50px", paint: "background #000 -> #fff") { _ => () }
+                p.part(".b", size: "50px 50px", follows: "previous", paint: "background #000 -> #fff, color #fff -> #f00") { _ => () }
+            }
+        }?
+    }
+    assert text.contains("paint: background #000 -> #fff, color #fff -> #f00;")
+    assert html.contains(".a { background: oklab(calc(0 + 1*var(--u1)) calc(0 + 0*var(--u1)) calc(0 + 0*var(--u1)));") || html.contains(".a { background: oklab(calc(0 + 1*var(--u1))")
+    assert html.contains(":root:has(#go:checked) .b { --u1: 1; --w1: var(--open-tint) var(--open-b-tint); }") && html.contains("--open-a-tint: linear(") && html.contains("--close-b-tint: linear(")
+}
+
+test "a paint that can't be read is refused with its reason" {
+    for (paint, why) in [("background #000 #fff", "->"), ("#000 -> #fff", "property"), ("background red -> #fff", "red"), ("background", "like")] {
+        let found = ""
+        let none: Vec<scene.Paint> = []
+        let _ = scene.paints(paint, 1) catch { scene.Unclear { why, .. } => { found = why; none } }
+        assert found.contains(why)
+    }
+}
+
+/// The promise for colours, from the curves as printed: against the net, worked out anew at other moments.
+test "no colour is further off than promised, with one layer and with three" {
+    for turns in ["", " turns: freely;"] {
+        let s = scene.read("scene .s { size: 100px 100px; open: :root:has(#go-1:checked);$turns }\npart .a { size: 9px 9px; paint: background #000 -> #fff; }\npart .b { size: 9px 9px; follows: .a; paint: background #3b0a45 -> #ffc247; }\nopens { pull: 500; link: 900; drag: 6; }\ncloses { pull: 500; link: 900; drag: 6; }")?
+        let (css, _) = s.tints(s.feels[0], 0)?
+        let net = s.net(s.feels[0])?
+        let lines = css.trim().lines()
+        let ms = std.num.parse_f64(lines[0].replace("--open-tint: ", "").replace("ms;", "").trim())?
+        for (k, far) in [(1u64, 1.0f64), (2, color.of("#3b0a45")?.apart(color.of("#ffc247")?))] {
+            let line = lines[k].clone()
+            let inside = line[line.find("(")? + 1..line.find(")")?].clone()
+            let points: Vec<(f64, f64)> = []
+            for one in inside.split(",") { let w = scene.words(one.clone()); points.push((if w.len() > 1 { std.num.parse_f64(w[1].replace("%", ""))? / 100.0 } else if points.is_empty() { 0.0 } else { 1.0 }, std.num.parse_f64(w[0])?)) }
+            let at: u64 = 1
+            for i in 0u64..778 {
+                let t = i.to_f64() / 777.0
+                while at + 1 < points.len() && points[at].0 < t { at += 1 }
+                let (a, b) = (points[at - 1], points[at])
+                let line = a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0)
+                let real = 1.0 - net.after(net.begin(), t * ms / 1000.0)[k - 1]
+                assert (line - real).abs() * far <= scene.TINT / (if turns == "" { 1.0 } else { 3.0 }) + 0.00002
+            }
+        }
+    }
+}

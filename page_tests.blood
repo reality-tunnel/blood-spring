@@ -145,7 +145,7 @@ test "a choice can have any text" {
 }
 
 fn springs_for(opens: [str], closes: [str]) -> str {
-    let p = Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, wrong: "" }
     p.choice("feel", ["Calm", "2 Fast"])
     p.choice("colour", ["Red", "Blue"])
     for x in opens { p.opens(x, "pull: 9; drag: 9") }

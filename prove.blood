@@ -205,11 +205,13 @@ fn length(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
 
 /// Curves with few points that keep every corner within the promise.
 fn Scene.solve(s: Scene, f: Feel) -> Answer needs { std.tasks.Tasks } fails { spring.TooHard } {
+    let moving: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].moves()]
+    // Only colours change.
+    if moving.is_empty() { return Answer { ms: 0, parts: 1000, curves: [], pixels: 0.0 } }
     let net = s.net(f)?
     let seen = s.seen()
     if !seen.contains(true) { fail spring.TooHard { why: "no moving part has a size" } }
     let r = s.real(net, seen)?
-    let moving: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].moves()]
     let weights: Vec<f64> = [std.f64.max(s.weight(seen, i), 0.001) for i in moving]
     // Points at every moment give the fewest of them. With many parts that takes long, so they start
     // with a thousand places to choose from, and get more only if those aren't enough.

@@ -1,0 +1,39 @@
+namespace color
+
+test "the colours that everybody knows are where OKLab has them" {
+    // From the reference, to four digits.
+    for (text, light, a, b) in [("#fff", 1.0f64, 0.0f64, 0.0f64), ("#000000", 0.0, 0.0, 0.0), ("#ff0000", 0.6280, 0.2249, 0.1258), ("#0f0", 0.8664, -0.2339, 0.1795), ("#0000FF", 0.4520, -0.0325, -0.3115)] {
+        let c = of(text)?
+        assert c.apart(Color { light, a, b }) < 0.0002
+    }
+    assert of("oklch(0.5 0.1 90)")?.apart(Color { light: 0.5, a: 0.0, b: 0.1 }) < 1.0e-9
+    assert of(" oklab(0.5 -0.1 0.02) ")?.css() == "oklab(0.5 -0.1 0.02)"
+}
+
+test "what isn't a colour is refused" {
+    for text in ["red", "#12", "#12345g", "oklab(1 2)", "oklab(1 2 x)", "oklab(1 2 inf)", "rgb(1 2 3)", ""] {
+        let refused = false
+        let _ = of(text) catch { Unknown { .. } => { refused = true; Color { light: 0.0, a: 0.0, b: 0.0 } } }
+        assert refused
+    }
+}
+
+test "by hue a colour takes the shorter way round, and no step is longer than its way says" {
+    let d = page.Dice { state: 9 }
+    for _ in 0u64..300 {
+        let p = Color { light: d.next(), a: d.within(-0.25, 0.25), b: d.within(-0.25, 0.25) }
+        let q = Color { light: d.next(), a: d.within(-0.25, 0.25), b: d.within(-0.25, 0.25) }
+        let (from, far) = p.around(q)
+        assert far.2.abs() <= 180.0
+        assert at(from, far, 0.0).apart(p) < 0.001 && at(from, far, 1.0).apart(q) < 0.001
+        for k in 0u64..30 { let s = k.to_f64() / 20.0 - 0.25; assert at(from, far, s).apart(at(from, far, s + 0.01)) <= p.way(q, true) * 0.01 + 1.0e-12 }
+    }
+    let grey = of("#888")?
+    assert grey.around(of("#f00")?).1.2.abs() < 1.0e-9
+}
+
+fn at(from: (f64, f64, f64), far: (f64, f64, f64), s: f64) -> Color {
+    let (sin, cos) = std.f64.sin_cos((from.2 + far.2 * s) * std.f64.PI / 180.0)
+    let strong = std.f64.max(from.1 + far.1 * s, 0.0)
+    Color { light: from.0 + far.0 * s, a: strong * cos, b: strong * sin }
+}

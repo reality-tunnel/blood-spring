@@ -29,6 +29,8 @@ struct Part {
     open: str
     follows: Vec<str>
     with: Vec<str>
+    /// The colours that go along.
+    paint: Vec<Paint>
     /// Whose springs move it, once all parts are known.
     mix: Vec<Mix>
     /// Its size goes by factors: halfway from 1 to 4 is 2. Only so can layers of it add up.
@@ -214,7 +216,7 @@ fn Scene.find(s: Scene, name: str, line: u64) -> u64 fails { Unclear } {
 fn Scene.add_part(mut s: Scene, b: Block) fails { Unclear } {
     let p = Part {
         name: class(b.name, b.line)?, line: b.line, inside: .None, at: (0.0, 0.0), size: (0.0, 0.0), origin: (0.0, 0.0)
-        changes: [], closed: "none", open: "none", follows: [], with: [], mix: [], by_factors: false
+        changes: [], closed: "none", open: "none", follows: [], with: [], paint: [], mix: [], by_factors: false
     }
     for q in s.parts { if q.name == p.name { fail Unclear { line: b.line, why: "`.${p.name}` is there twice" } } }
     let still = false
@@ -232,6 +234,7 @@ fn Scene.add_part(mut s: Scene, b: Block) fails { Unclear } {
         else if l.key == "transform" { p.closed = l.value.clone(); p.open = l.value.clone(); still = true }
         else if l.key == "follows" { p.follows = words(l.value) }
         else if l.key == "with" { p.with = words(l.value) }
+        else if l.key == "paint" { p.paint = paints(l.value, l.line)? }
         else { fail Unclear { line: l.line, why: "a part has no `${l.key}`" } }
     }
     // As in CSS, it turns around its middle unless told otherwise.
@@ -255,6 +258,7 @@ fn Scene.add_part(mut s: Scene, b: Block) fails { Unclear } {
             let way = p.clone()
             way.name = "${p.name}-way"
             way.follows = []
+            way.paint = []
             if way.with.is_empty() { way.with = [".${p.name}"] }
             s.parts.push(way)
             p.inside = .Some(s.parts.len() - 1)
@@ -356,7 +360,7 @@ fn Scene.tie(mut s: Scene) fails { Unclear } {
         let p = s.parts[i]
         let alone = p.with.is_empty() || p.with.contains(".${p.name}")
         // One that stays where it is can still pass the pull on to those who follow it.
-        if (p.moves() || !p.follows.is_empty()) && alone { own.push(.Some(s.springs.len())); s.springs.push(i) } else {
+        if (p.moves() || p.painted() || !p.follows.is_empty()) && alone { own.push(.Some(s.springs.len())); s.springs.push(i) } else {
             if !p.follows.is_empty() { fail Unclear { line: p.line, why: "`.${p.name}` has no spring of its own, so it can't follow" } }
             own.push(.None)
         }
@@ -373,7 +377,7 @@ fn Scene.tie(mut s: Scene) fails { Unclear } {
                 _ => fail Unclear { line, why: "`$name` has no spring to follow" }
             }
         }
-        if !s.parts[i].moves() { continue }
+        if !s.parts[i].moves() && !s.parts[i].painted() { continue }
         let with: Vec<str> = if s.parts[i].with.is_empty() { [".${s.parts[i].name}"] } else { s.parts[i].with.clone() }
         for name in with {
             match own[s.find(name, line)?] {
