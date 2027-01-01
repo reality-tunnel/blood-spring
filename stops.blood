@@ -1,0 +1,109 @@
+/// Springs with many stops: a carousel, tabs, a dial. Go from any stop to any other, as quickly as you
+/// like and back again, and everything moves like one true spring whose goal has moved.
+///
+/// A spring that gets a new goal on the way moves like the old motion, going on undisturbed, plus a new
+/// one for the rest. So each click starts a fresh number from 0 to 1, and the page has to know the goals
+/// before it. CSS can remember: a transition that waits for a million seconds keeps the old value.
+namespace page
+
+/// So many clicks are remembered. One less can be under way at once.
+const TURNS: u64 = 6
+
+/// The goal of a turn that isn't its own. No stop has this number, or the browser would think that
+/// nothing changes and go on waiting.
+const WAITING: str = "-1"
+
+/// A part with one pose for each stop. It hangs on the part number `follows`, counted from 0, or is pulled
+/// to its goal itself.
+pub struct Hung { pub selector: str, pub follows: Option<u64> = .None, pub poses: Vec<Pose> }
+
+/// A promise in pixels, for things that reach `arm` from their middle, seen from `eye` away.
+pub struct Near { pub arm: f64, pub within: f64 = 1.0, pub eye: f64 = 1.0e9 }
+
+/// One radio button for each stop and turn. Whoever shows `p.stop("name", 2, "Three")` leads to the third stop.
+pub fn Page.stops(mut p: Page, name: str, n: u64) {
+    if n < 2 || p.turning != "" { p.wrong = "$name: it takes two stops, and one set of them on a page"; return }
+    p.turning = name.clone()
+    p.stations = n
+    for t in 0..TURNS { for s in 0..n { p.body.push("<input type=radio name=$name id=$name-$t-$s class=\"stop turn-$t\"${if t == 0 && s == 0 { " checked" } else { "" }}>") } }
+    p.css("input.stop{position:absolute;opacity:0;pointer-events:none}")
+    for t in 0..TURNS {
+        p.css("@property --goal$t{syntax:\"<number>\";inherits:true;initial-value:${if t == 0 { "0" } else { WAITING }}}@property --gone$t{syntax:\"<number>\";inherits:false;initial-value:1}")
+        p.css("${turn(t)}{transition:${page.join(TURNS, ",") { k => "--goal$k 0s${if k == t { "" } else { " 1000000s" }}" }};${page.join(TURNS - 1, ";") { k => "--goal${if k < t { k } else { k + 1 }}:$WAITING" }}}")
+        for s in 0..n { p.css(":root:has(#$name-$t-$s:checked){--goal$t:$s}") }
+        p.css(":root:not(:has(.turn-$t:checked)) .to-${(t + 1) % TURNS}{display:none}")
+    }
+}
+
+fn turn(t: u64) -> str { ":root:has(.turn-$t:checked)" }
+
+/// What leads to stop `s`: a label for each turn, and only the next one is there.
+pub fn Page.stop(mut p: Page, s: u64, text: str) {
+    if s >= p.stations { p.wrong = "there is no stop $s"; return }
+    for t in 0..TURNS { p.body.push("<label for=${p.turning}-$t-$s class=\"to-$t\">${escaped(text)}</label>") }
+}
+
+/// What moves between the stops, all on one net of springs, `"pull: 300; link: 900; drag: 20"`. On the way
+/// from one stop to another no point of a part is ever more than `within` pixels off, and each further
+/// click before it has settled can add as much.
+pub fn Page.hang(mut p: Page, springs: str, parts: [Hung], r: Near) {
+    if p.stations == 0 { p.wrong = "parts can only hang on stops after p.stops"; return }
+    let leader: Vec<Option<u64>> = []
+    let rooms: Vec<f64> = []
+    for i in 0..parts.len() {
+        let q = parts[i].poses.clone()
+        if q.len() != p.stations { p.wrong = "${parts[i].selector}: it needs a pose for each of the ${p.stations} stops"; return }
+        if parts[i].follows is .Some(k) && k >= i { p.wrong = "${parts[i].selector}: it can only follow a part before it"; return }
+        leader.push(parts[i].follows)
+        let way = 0.001f64
+        for a in q { for b in q { way = std.f64.max(way, a.way(b, r.arm, r.eye, 0.5)) } }
+        rooms.push(std.f64.min(r.within / way, 0.1))
+    }
+    let t = tracks(springs, leader, rooms) catch { Broken { why } => { p.wrong = why; return } }
+    let all = page.join(parts.len(), ",") { i => parts[i].selector.clone() }
+    for s in 0..p.stations { p.css("@property --at$s{syntax:\"<number>\";inherits:false;initial-value:0}") }
+    for now in 0..TURNS {
+        // From the oldest goal on, each newer one is added as far as its number has come.
+        let old = (now + 1) % TURNS
+        p.css("${turn(now)} :is($all){${page.join(p.stations, ";") { s =>
+            "--at$s:calc(${held(old, s)}${page.join(TURNS - 1, "") { j => let a = (old + j) % TURNS; let b = (a + 1) % TURNS; " + (${held(b, s)} - ${held(a, s)})*var(--gone$b)" }})"
+        }};--gone$old:0;transition:${page.join(TURNS, ",") { k => if k == old { "--gone$k 0s" } else { "--gone$k ${t.ms}ms var(--by)" } }}}")
+    }
+    for i in 0..parts.len() {
+        p.css("${parts[i].selector}{--by:${t.curves[i]};transform:${between(parts[i].poses)}}")
+    }
+    p.css("@media (prefers-reduced-motion:reduce){:root :is($all){transition-duration:0s!important}}")
+}
+
+/// 1 if the goal of turn `k` is stop `s`, and 0 if not.
+fn held(k: u64, s: u64) -> str { "max(0,1 - abs(var(--goal$k) - $s))" }
+
+fn tracks(springs: str, leader: [Option<u64>], rooms: [f64]) -> scene.Track fails { Broken } {
+    try {
+        let b = scene.blocks("opens { $springs }")?
+        let n = leader.len()
+        let ties: Vec<(u64, u64)> = []
+        for i in 0..n { if leader[i] is .Some(k) { ties.push((i, k)) } }
+        let net = scene.Scene { name: "", size: (0.0, 0.0), eye: .None, within: 1.0, when: "", freely: false, parts: [], feels: [], springs: [i for i in 0..n], ties }.net(scene.feel(b[0])?)?
+        net.track([[scene.Mix { of: i, share: 1.0 }] for i in 0..n], rooms)?
+    } catch { scene.Unclear { why, .. } | spring.TooHard { why } => fail Broken { why } }
+}
+
+/// All poses at once, each as far as its stop is reached.
+fn between(q: [Pose]) -> str {
+    let out = "translate3d(${mixed([a.x for a in q], "px")},${mixed([a.y for a in q], "px")},${mixed([a.z for a in q], "px")})"
+    for (name, all) in [("rotateY", [a.turn_y for a in q]), ("rotateX", [a.turn_x for a in q]), ("rotate", [a.turn for a in q])] { if changes(all, 0.0) { out.push(" $name(${mixed(all, "deg")})") } }
+    if changes([a.wide for a in q], 1.0) || changes([a.high for a in q], 1.0) { out.push(" scale(${mixed([a.wide for a in q], "")},${mixed([a.high for a in q], "")})") }
+    out
+}
+
+fn changes(all: [f64], from: f64) -> bool { 
+    for x in all { if x != from { return true } }
+    false
+}
+
+fn mixed(all: [f64], unit: str) -> str {
+    let out = ""
+    for s in 0..all.len() { if all[s] != 0.0 { out.push("${if out == "" { "" } else { " + " }}${spring.decimal((all[s] * 1000.0).round().to_i64(), 3)}$unit*var(--at$s)") } }
+    if out == "" { "0$unit" } else { "calc($out)" }
+}
