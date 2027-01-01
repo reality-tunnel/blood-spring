@@ -1,0 +1,385 @@
+/// Reads a scene: parts nested in one another, where they are when closed and when open, and who
+/// follows whom. The text looks like CSS, and what the browser has to know is passed on as written.
+namespace scene
+
+pub struct Unclear { pub line: u64, pub why: str }
+
+@derive(Copy, Eq)
+enum Kind { MoveX, MoveY, MoveZ, TurnX, TurnY, TurnZ, Scale, ScaleX, ScaleY }
+
+/// One number of a transform, in pixels or radians: `start` before the motion and `goal` after it.
+@derive(Copy)
+struct Change { kind: Kind, start: f64, goal: f64 }
+
+/// `share` of the way of spring `of`.
+@derive(Copy)
+struct Mix { of: u64, share: f64 }
+
+struct Part {
+    name: str
+    line: u64
+    /// The part it sits in, always an earlier one.
+    inside: Option<u64>
+    at: (f64, f64)
+    size: (f64, f64)
+    origin: (f64, f64)
+    changes: Vec<Change>
+    /// As written, for the browser.
+    closed: str
+    open: str
+    follows: Vec<str>
+    with: Vec<str>
+    /// Whose springs move it, once all parts are known.
+    mix: Vec<Mix>
+    /// Its size goes by factors: halfway from 1 to 4 is 2. Only so can layers of it add up.
+    by_factors: bool
+}
+
+/// How strongly the parts without a leader are pulled to the goal (`pull`) and the others to the ones
+/// they follow (`link`). `drag` slows every part, `stiff` slows them against one another.
+struct Feel { selector: str, opens: bool, pull: f64, link: f64, drag: f64, stiff: f64, paces: Vec<Pace> }
+
+/// The same motion in another time. Springs that are f^2 times as strong with f times the drag do
+/// just that, so it needs no curves of its own.
+struct Pace { selector: str, ms: u64 }
+
+struct Scene {
+    name: str
+    size: (f64, f64)
+    /// The distance of the eye. None: everything is flat, seen from far away.
+    eye: Option<f64>
+    within: f64
+    /// The selector that holds while it is open.
+    when: str
+    /// Whether it can be turned around at any time without losing speed: three layers take turns.
+    freely: bool
+    parts: Vec<Part>
+    feels: Vec<Feel>
+    /// The parts with a spring of their own, and who is tied to whom, as numbers of springs.
+    springs: Vec<u64>
+    ties: Vec<(u64, u64)>
+}
+
+fn Part.moves(p: Part) -> bool {
+    for c in p.changes { if c.start != c.goal { return true } }
+    false
+}
+
+/// The same scene on the way back.
+fn Scene.back(s: Scene) -> Scene {
+    let out = s.clone()
+    for i in 0..out.parts.len() {
+        for k in 0..out.parts[i].changes.len() {
+            let c = s.parts[i].changes[k]
+            out.parts[i].changes[k] = Change { start: c.goal, goal: c.start, ..c }
+        }
+    }
+    out
+}
+
+struct Line { key: str, value: str, line: u64 }
+
+struct Block { kind: str, name: str, line: u64, lines: Vec<Line> }
+
+pub fn read(text: str) -> Scene fails { Unclear } {
+    let out = Scene { name: "", size: (0.0, 0.0), eye: .None, within: 1.0, when: "", freely: false, parts: [], feels: [], springs: [], ties: [] }
+    for b in blocks(uncommented(text)?)? {
+        if b.kind == "scene" { out.set_scene(b)? }
+        else if b.kind == "part" { out.add_part(b)? }
+        else if b.kind == "opens" || b.kind == "closes" { out.add_feel(b)? }
+        else { fail Unclear { line: b.line, why: "a block starts with scene, part, opens or closes, not `${b.kind}`" } }
+    }
+    if out.name == "" { fail Unclear { line: 1, why: "there is no scene block" } }
+    if out.when == "" { fail Unclear { line: 1, why: "the scene needs `open:`, the selector that holds while it is open" } }
+    if out.feels.is_empty() { fail Unclear { line: 1, why: "there is no opens or closes block" } }
+    out.tie()?
+    out
+}
+
+/// Comments become nothing, except for their line ends, so that lines keep their numbers.
+fn uncommented(text: str) -> str fails { Unclear } {
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let from = text.find_from("/*", at) catch { NotFound => { out.push(text[at..text.len()]); return out } }
+        let to = text.find_from("*/", from + 2) catch { NotFound => fail Unclear { line: line_of(text, from), why: "this comment doesn't end" } }
+        out.push(text[at..from])
+        for _ in 0..line_of(text, to) - line_of(text, from) { out.push("\n") }
+        at = to + 2
+    }
+}
+
+fn line_of(text: str, at: u64) -> u64 {
+    let n: u64 = 1
+    for i in 0..at { if text.byte(i) == '\n' { n += 1 } }
+    n
+}
+
+fn words(text: str) -> Vec<str> { [w.clone() for w in text.replace("\n", " ").replace("\t", " ").replace("\r", " ").split(" ") if !w.is_empty()] }
+
+/// The line where the text after `at` starts.
+fn start_of(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() && (text.byte(i) == ' ' || text.byte(i) == '\n' || text.byte(i) == '\t' || text.byte(i) == '\r') { i += 1 }
+    line_of(text, i)
+}
+
+fn blocks(text: str) -> Vec<Block> fails { Unclear } {
+    let out: Vec<Block> = []
+    let at: u64 = 0
+    while !text[at..text.len()].trim().is_empty() {
+        let line = start_of(text, at)
+        let from = text.find_from("{", at) catch { NotFound => fail Unclear { line, why: "a `{` is missing" } }
+        let to = text.find_from("}", from) catch { NotFound => fail Unclear { line, why: "this block doesn't end" } }
+        let head = words(text[at..from].clone())
+        if head.is_empty() { fail Unclear { line, why: "a block needs a kind and a name" } }
+        let name = ""
+        for i in 1..head.len() { name.push("${if i > 1 { " " } else { "" }}${head[i]}") }
+        let b = Block { kind: head[0].clone(), name, line, lines: [] }
+        let here = from + 1
+        let inner = text[from + 1..to].clone()
+        for piece in inner.split(";") {
+            let line = start_of(text, here)
+            here += piece.len() + 1
+            if piece.trim().is_empty() { continue }
+            let colon = piece.find(":") catch { NotFound => fail Unclear { line, why: "`${piece.trim()}` has no value" } }
+            let key = piece[0..colon].trim().clone()
+            for l in b.lines { if l.key == key { fail Unclear { line, why: "`$key` is there twice" } } }
+            b.lines.push(Line { key, value: piece[colon + 1..piece.len()].trim().clone(), line })
+        }
+        out.push(b)
+        at = to + 1
+    }
+    out
+}
+
+fn number(text: str, unit: str, line: u64) -> f64 fails { Unclear } {
+    let bare = if unit != "" && text.ends_with(unit) { text[0..text.len() - unit.len()] } else { text }
+    let x = std.num.parse_f64(bare) catch { std.Malformed { .. } => fail Unclear { line, why: "`$text` isn't a number${if unit == "" { "" } else { " of $unit" }}" } }
+    if !std.f64.is_finite(x) || x.abs() > 1.0e6 { fail Unclear { line, why: "`$text` is too large" } }
+    if unit != "" && bare.len() == text.len() && x != 0.0 { fail Unclear { line, why: "`$text` needs its unit, $unit" } }
+    x
+}
+
+fn pair(l: Line) -> (f64, f64) fails { Unclear } {
+    let w = words(l.value)
+    if w.len() != 2 { fail Unclear { line: l.line, why: "`${l.key}` takes two lengths in px" } }
+    (number(w[0], "px", l.line)?, number(w[1], "px", l.line)?)
+}
+
+/// Browsers round places and sizes, Chrome to a 64th of a pixel and Firefox to a 60th. Transforms they
+/// take as they are.
+fn whole(l: Line) -> (f64, f64) fails { Unclear } {
+    let (x, y) = pair(l)?
+    if x != x.round() || y != y.round() { fail Unclear { line: l.line, why: "`${l.key}` takes whole pixels, because browsers round it. Use a transform for the rest" } }
+    (x, y)
+}
+
+/// `.card` and nothing more: the name is also used for the variables.
+fn class(name: str, line: u64) -> str fails { Unclear } {
+    let ok = name.len() > 1 && name.byte(0) == '.'
+    for i in 1..name.len() {
+        let b = name.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_') { ok = false }
+    }
+    if !ok { fail Unclear { line, why: "`$name` has to be one class, like .card" } }
+    name[1..name.len()].clone()
+}
+
+fn Scene.set_scene(mut s: Scene, b: Block) fails { Unclear } {
+    if s.name != "" { fail Unclear { line: b.line, why: "there can be only one scene" } }
+    s.name = class(b.name, b.line)?
+    for l in b.lines {
+        if l.key == "size" { s.size = whole(l)? }
+        else if l.key == "perspective" {
+            let d = number(l.value, "px", l.line)?
+            if d <= 0.0 { fail Unclear { line: l.line, why: "the perspective has to be above 0" } }
+            s.eye = .Some(d)
+        }
+        else if l.key == "within" {
+            s.within = number(l.value, "px", l.line)?
+            if s.within < 0.05 { fail Unclear { line: l.line, why: "`within` has to be at least 0.05px" } }
+        }
+        else if l.key == "open" { s.when = l.value.clone() }
+        else if l.key == "turns" && l.value == "freely" { s.freely = true }
+        else { fail Unclear { line: l.line, why: "a scene has no `${l.key}`" } }
+    }
+}
+
+fn Scene.find(s: Scene, name: str, line: u64) -> u64 fails { Unclear } {
+    for i in 0..s.parts.len() { if ".${s.parts[i].name}" == name { return i } }
+    fail Unclear { line, why: "there is no part `$name`" }
+}
+
+fn Scene.add_part(mut s: Scene, b: Block) fails { Unclear } {
+    let p = Part {
+        name: class(b.name, b.line)?, line: b.line, inside: .None, at: (0.0, 0.0), size: (0.0, 0.0), origin: (0.0, 0.0)
+        changes: [], closed: "none", open: "none", follows: [], with: [], mix: [], by_factors: false
+    }
+    for q in s.parts { if q.name == p.name { fail Unclear { line: b.line, why: "`.${p.name}` is there twice" } } }
+    let still = false
+    let origin: Option<(f64, f64)> = .None
+    for l in b.lines {
+        if l.key == "in" { p.inside = .Some(s.find(l.value, l.line)?) }
+        else if l.key == "at" { p.at = whole(l)? }
+        else if l.key == "size" {
+            p.size = whole(l)?
+            if p.size.0 < 0.0 || p.size.1 < 0.0 { fail Unclear { line: l.line, why: "a size can't be below 0" } }
+        }
+        else if l.key == "origin" { origin = .Some(pair(l)?) }
+        else if l.key == "closed" { p.closed = l.value.clone() }
+        else if l.key == "open" { p.open = l.value.clone() }
+        else if l.key == "transform" { p.closed = l.value.clone(); p.open = l.value.clone(); still = true }
+        else if l.key == "follows" { p.follows = words(l.value) }
+        else if l.key == "with" { p.with = words(l.value) }
+        else { fail Unclear { line: l.line, why: "a part has no `${l.key}`" } }
+    }
+    // As in CSS, it turns around its middle unless told otherwise.
+    p.origin = if origin is .Some(o) { o } else { (p.size.0 / 2.0, p.size.1 / 2.0) }
+    let closed = transform(p.closed, b.line)?
+    let open = transform(p.open, b.line)?
+    let same = closed.len() == open.len()
+    if same { for i in 0..closed.len() { if closed[i].0 != open[i].0 { same = false } } }
+    if !same { fail Unclear { line: b.line, why: "`closed` and `open` of `.${p.name}` need the same functions in the same order" } }
+    p.changes = [Change { kind: closed[i].0, start: closed[i].1, goal: open[i].1 } for i in 0..closed.len()]
+    for l in b.lines { if still && (l.key == "closed" || l.key == "open") { fail Unclear { line: l.line, why: "either `transform`, or `closed` and `open`" } } }
+    if s.freely && moving_scale(p.changes) is .Some(at) {
+        if at + 1 != p.changes.len() { fail Unclear { line: b.line, why: "to turn freely, the scale of `.${p.name}` has to come last and alone" } }
+        if p.changes[at].start <= 0.0 || p.changes[at].goal <= 0.0 { fail Unclear { line: b.line, why: "to turn freely, a scale has to be above 0" } }
+        // The size needs a curve of its own. So whatever else moves goes to a part around it, which
+        // goes with the same springs.
+        let size = p.changes[at]
+        let others = p.changes[0..at].to_vec()
+        let _ = p.changes.pop() catch { NotFound => size }
+        if p.moves() {
+            let way = p.clone()
+            way.name = "${p.name}-way"
+            way.follows = []
+            if way.with.is_empty() { way.with = [".${p.name}"] }
+            s.parts.push(way)
+            p.inside = .Some(s.parts.len() - 1)
+            p.at = (0.0, 0.0)
+            p.changes = []
+        } else { p.changes = others }
+        p.changes.push(size)
+        p.by_factors = true
+    }
+    s.parts.push(p)
+}
+
+/// Where a scale changes, if one does.
+fn moving_scale(changes: [Change]) -> Option<u64> {
+    for i in 0..changes.len() {
+        let c = changes[i]
+        if c.start != c.goal && (c.kind == .Scale || c.kind == .ScaleX || c.kind == .ScaleY) { return .Some(i) }
+    }
+    .None
+}
+
+fn transform(text: str, line: u64) -> Vec<(Kind, f64)> fails { Unclear } {
+    let out: Vec<(Kind, f64)> = []
+    if text == "none" { return out }
+    let rest = text.trim().clone()
+    while !rest.is_empty() {
+        let open = rest.find("(") catch { NotFound => fail Unclear { line, why: "`$rest` isn't a transform" } }
+        let end = rest.find(")") catch { NotFound => fail Unclear { line, why: "a `)` is missing in `$rest`" } }
+        if end < open { fail Unclear { line, why: "`$rest` isn't a transform" } }
+        let name = rest[0..open].trim()
+        let inner = rest[open + 1..end].clone()
+        let args: Vec<str> = []
+        for a in inner.split(",") { args.push(a.trim().clone()) }
+        let (kinds, unit): (Vec<Kind>, str) =
+            if name == "translate" { ([.MoveX, .MoveY], "px") }
+            else if name == "translate3d" { ([.MoveX, .MoveY, .MoveZ], "px") }
+            else if name == "translateX" { ([.MoveX], "px") }
+            else if name == "translateY" { ([.MoveY], "px") }
+            else if name == "translateZ" { ([.MoveZ], "px") }
+            else if name == "rotate" || name == "rotateZ" { ([.TurnZ], "deg") }
+            else if name == "rotateX" { ([.TurnX], "deg") }
+            else if name == "rotateY" { ([.TurnY], "deg") }
+            else if name == "scale" { ([.Scale], "") }
+            else if name == "scaleX" { ([.ScaleX], "") }
+            else if name == "scaleY" { ([.ScaleY], "") }
+            else { fail Unclear { line, why: "`$name` isn't known here" } }
+        if args.len() != kinds.len() { fail Unclear { line, why: "`$name` takes ${kinds.len()} value${if kinds.len() == 1 { "" } else { "s" }}" } }
+        for i in 0..kinds.len() {
+            let x = number(args[i], unit, line)?
+            out.push((kinds[i], if unit == "deg" { x * std.f64.PI / 180.0 } else { x }))
+        }
+        rest = rest[end + 1..rest.len()].trim().clone()
+    }
+    out
+}
+
+fn Scene.add_feel(mut s: Scene, b: Block) fails { Unclear } {
+    for l in b.lines { if l.key == "like" { s.add_pace(b, l)?; return } }
+    s.feels.push(feel(b)?)
+}
+
+/// `like: .calm; time: 900ms`: as an earlier block with this selector, in this time.
+fn Scene.add_pace(mut s: Scene, b: Block, like: Line) fails { Unclear } {
+    let ms: Option<u64> = .None
+    for l in b.lines {
+        if l.key == "time" {
+            let x = number(l.value, "ms", l.line)?
+            if x < 1.0 || x > 60_000.0 || x != x.round() { fail Unclear { line: l.line, why: "`time` has to be whole, from 1ms to 60000ms" } }
+            ms = .Some(x.to_u64())
+        } else if l.key != "like" { fail Unclear { line: l.line, why: "with `like` there can only be a `time`" } }
+    }
+    let .Some(ms) = ms else { fail Unclear { line: like.line, why: "`like` needs a `time`" } }
+    if b.name == "" { fail Unclear { line: b.line, why: "with `like` it needs a selector of its own" } }
+    for i in 0..s.feels.len() {
+        if s.feels[i].opens != (b.kind == "opens") { continue }
+        for one in s.feels[i].selector.split(",") {
+            if one.trim() == like.value { s.feels[i].paces.push(Pace { selector: b.name.clone(), ms }); return }
+        }
+    }
+    fail Unclear { line: like.line, why: "there is no ${b.kind} block `${like.value}` before this one" }
+}
+
+fn feel(b: Block) -> Feel fails { Unclear } {
+    let f = Feel { selector: if b.name == "" { ":root" } else { b.name.clone() }, opens: b.kind == "opens", pull: 0.0, link: 0.0, drag: 0.0, stiff: 0.0, paces: [] }
+    for l in b.lines {
+        let x = number(l.value, "", l.line)?
+        if x < 0.0 { fail Unclear { line: l.line, why: "`${l.key}` can't be below 0" } }
+        if l.key == "pull" { f.pull = x } else if l.key == "link" { f.link = x } else if l.key == "drag" { f.drag = x } else if l.key == "stiff" { f.stiff = x }
+        else { fail Unclear { line: l.line, why: "a spring has no `${l.key}`, only pull, link, drag and stiff, or like and time" } }
+    }
+    if f.pull == 0.0 || f.drag == 0.0 { fail Unclear { line: b.line, why: "`pull` and `drag` have to be above 0" } }
+    f
+}
+
+/// Gives the springs their numbers. A part has one of its own, unless it goes `with` others only.
+fn Scene.tie(mut s: Scene) fails { Unclear } {
+    let own: Vec<Option<u64>> = []
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        let alone = p.with.is_empty() || p.with.contains(".${p.name}")
+        // One that stays where it is can still pass the pull on to those who follow it.
+        if (p.moves() || !p.follows.is_empty()) && alone { own.push(.Some(s.springs.len())); s.springs.push(i) } else {
+            if !p.follows.is_empty() { fail Unclear { line: p.line, why: "`.${p.name}` has no spring of its own, so it can't follow" } }
+            own.push(.None)
+        }
+    }
+    if s.springs.is_empty() { fail Unclear { line: 1, why: "nothing moves" } }
+    for i in 0..s.parts.len() {
+        let line = s.parts[i].line
+        let follows = s.parts[i].follows.clone()
+        for name in follows {
+            let j = s.find(name, line)?
+            if i == j { fail Unclear { line, why: "`$name` can't follow itself" } }
+            match (own[i], own[j]) {
+                (.Some(a), .Some(b)) => s.ties.push((a, b))
+                _ => fail Unclear { line, why: "`$name` has no spring to follow" }
+            }
+        }
+        if !s.parts[i].moves() { continue }
+        let with: Vec<str> = if s.parts[i].with.is_empty() { [".${s.parts[i].name}"] } else { s.parts[i].with.clone() }
+        for name in with {
+            match own[s.find(name, line)?] {
+                .Some(of) => s.parts[i].mix.push(Mix { of, share: 1.0 / with.len().to_f64() })
+                .None => fail Unclear { line, why: "`$name` has no spring to go with" }
+            }
+        }
+    }
+}

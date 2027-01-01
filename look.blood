@@ -1,0 +1,169 @@
+/// Where the corners of all parts are on the screen, how fast that changes, and how fast it could
+/// change at most until the next moment.
+namespace scene
+
+/// A number that changes: its value, its speed and the change of its speed.
+@derive(Copy)
+struct Moving { v: f64, d: f64, dd: f64 }
+
+@derive(Copy)
+struct Arrow { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+struct MovingArrow { v: Arrow, d: Arrow, dd: Arrow }
+
+fn Arrow.plus(a: Arrow, b: Arrow, by: f64) -> Arrow { Arrow { x: a.x + b.x * by, y: a.y + b.y * by, z: a.z + b.z * by } }
+
+/// a + b s, with the rule for products.
+fn MovingArrow.plus(a: MovingArrow, b: MovingArrow, s: Moving) -> MovingArrow {
+    MovingArrow {
+        v: a.v.plus(b.v, s.v)
+        d: a.d.plus(b.d, s.v).plus(b.v, s.d)
+        dd: a.dd.plus(b.dd, s.v).plus(b.d, 2.0 * s.d).plus(b.v, s.dd)
+    }
+}
+
+const NOTHING: MovingArrow = MovingArrow { v: Arrow { x: 0.0, y: 0.0, z: 0.0 }, d: Arrow { x: 0.0, y: 0.0, z: 0.0 }, dd: Arrow { x: 0.0, y: 0.0, z: 0.0 } }
+
+fn still(v: f64) -> Moving { Moving { v, d: 0.0, dd: 0.0 } }
+
+/// Upper limits, for as long as we look ahead: of a size and of its first three changes.
+@derive(Copy)
+struct Most { a: f64, b: f64, c: f64, d: f64 }
+
+fn Most.plus(p: Most, q: Most) -> Most { Most { a: p.a + q.a, b: p.b + q.b, c: p.c + q.c, d: p.d + q.d } }
+
+/// The rule for products, three times over.
+fn Most.times(p: Most, q: Most) -> Most {
+    Most {
+        a: p.a * q.a
+        b: p.b * q.a + p.a * q.b
+        c: p.c * q.a + 2.0 * p.b * q.b + p.a * q.c
+        d: p.d * q.a + 3.0 * p.c * q.b + 3.0 * p.b * q.c + p.a * q.d
+    }
+}
+
+/// The three directions and the corner of a part's own space, seen from the middle of the scene,
+/// and limits for them: for the directions, and for the corner across the screen and into it.
+/// Until something is `tilted`, across and into have nothing to do with each other.
+@derive(Copy)
+struct Space { x: MovingArrow, y: MovingArrow, z: MovingArrow, o: MovingArrow, turn: Most, across: Most, into: Most, tilted: bool }
+
+const NONE: Most = Most { a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
+
+fn Space.sideways(s: Space, by: Most) -> Space {
+    let far = s.turn.times(by)
+    Space { across: s.across.plus(far), into: if s.tilted { s.into.plus(far) } else { s.into }, ..s }
+}
+
+/// What lies flat isn't scaled into the screen, so the way there is the way itself.
+fn Space.inwards(s: Space, by: Most) -> Space {
+    if !s.tilted { return Space { into: s.into.plus(by), ..s } }
+    let far = s.turn.times(by)
+    Space { across: s.across.plus(far), into: s.into.plus(far), ..s }
+}
+
+fn Space.shifted(s: Space, x: f64, y: f64) -> Space {
+    Space { o: s.o.plus(s.x, still(x)).plus(s.y, still(y)), ..s }.sideways(Most { a: std.f64.sqrt(x * x + y * y), ..NONE })
+}
+
+/// What is left of the way of one part: exactly now, and at most until the next moment.
+@derive(Copy)
+struct Left { now: Moving, most: Most }
+
+fn Space.change(s: Space, c: Change, left: Left) -> Space {
+    let far = c.start - c.goal
+    let now = Moving { v: c.goal + far * left.now.v, d: far * left.now.d, dd: far * left.now.dd }
+    let f = far.abs()
+    let most = Most { a: c.goal.abs() + f * left.most.a, b: f * left.most.b, c: f * left.most.c, d: f * left.most.d }
+    match c.kind {
+        .MoveX => Space { o: s.o.plus(s.x, now), ..s }.sideways(most)
+        .MoveY => Space { o: s.o.plus(s.y, now), ..s }.sideways(most)
+        .MoveZ => Space { o: s.o.plus(s.z, now), ..s }.inwards(most)
+        .TurnX => { let (y, z) = turned(s.y, s.z, now); Space { y, z, turn: s.turn.times(most.turning()), tilted: true, ..s } }
+        .TurnY => { let (z, x) = turned(s.z, s.x, now); Space { z, x, turn: s.turn.times(most.turning()), tilted: true, ..s } }
+        .TurnZ => { let (x, y) = turned(s.x, s.y, now); Space { x, y, turn: s.turn.times(most.turning()), ..s } }
+        .Scale => Space { x: NOTHING.plus(s.x, now), y: NOTHING.plus(s.y, now), turn: s.turn.times(most.at_least_one()), ..s }
+        .ScaleX => Space { x: NOTHING.plus(s.x, now), turn: s.turn.times(most.at_least_one()), ..s }
+        .ScaleY => Space { y: NOTHING.plus(s.y, now), turn: s.turn.times(most.at_least_one()), ..s }
+    }
+}
+
+/// A turn keeps lengths, and changes them only as fast as its angle does.
+fn Most.turning(p: Most) -> Most { Most { a: 1.0, b: p.b, c: p.b * p.b + p.c, d: p.b * p.b * p.b + 3.0 * p.b * p.c + p.d } }
+
+/// One direction shrinks, but the others stay as they are.
+fn Most.at_least_one(p: Most) -> Most { Most { a: std.f64.max(p.a, 1.0), ..p } }
+
+fn turned(p: MovingArrow, q: MovingArrow, by: Moving) -> (MovingArrow, MovingArrow) {
+    let (sin, cos) = std.f64.sin_cos(by.v)
+    let s = Moving { v: sin, d: cos * by.d, dd: cos * by.dd - sin * by.d * by.d }
+    let c = Moving { v: cos, d: -sin * by.d, dd: -sin * by.dd - cos * by.d * by.d }
+    let back = Moving { v: -s.v, d: -s.d, dd: -s.dd }
+    (NOTHING.plus(p, c).plus(q, s), NOTHING.plus(q, c).plus(p, back))
+}
+
+/// A corner on the screen, and how its speed changes at this moment.
+@derive(Copy)
+struct Dot { x: f64, y: f64, ddx: f64, ddy: f64 }
+
+/// For every corner a dot, and for every part how far they can move until the next moment and how
+/// fast the change of their speed can change.
+struct Look { dots: Vec<Dot>, near: Vec<f64>, rough: Vec<f64> }
+
+/// Parts whose corners count: they have an area, and something moves them.
+fn Scene.seen(s: Scene) -> Vec<bool> {
+    let moved: Vec<bool> = []
+    for p in s.parts { moved.push(p.moves() || (if p.inside is .Some(i) { moved[i] } else { false })) }
+    [moved[i] && s.parts[i].size.0 > 0.0 && s.parts[i].size.1 > 0.0 for i in 0..moved.len()]
+}
+
+/// Adds what there is to see to `out`, `left` for every part and `ahead` in seconds.
+fn Scene.look(s: Scene, seen: [bool], left: [Left], ahead: f64, mut out: Look) {
+    let one = Most { a: 1.0, b: 0.0, c: 0.0, d: 0.0 }
+    let whole = Space {
+        x: MovingArrow { v: Arrow { x: 1.0, y: 0.0, z: 0.0 }, ..NOTHING }
+        y: MovingArrow { v: Arrow { x: 0.0, y: 1.0, z: 0.0 }, ..NOTHING }
+        z: MovingArrow { v: Arrow { x: 0.0, y: 0.0, z: 1.0 }, ..NOTHING }
+        o: NOTHING, turn: one, across: NONE, into: NONE, tilted: false
+    }.shifted(-s.size.0 / 2.0, -s.size.1 / 2.0)
+    let spaces: Vec<Space> = []
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        let space = (if p.inside is .Some(k) { spaces[k] } else { whole }).shifted(p.at.0 + p.origin.0, p.at.1 + p.origin.1)
+        for c in p.changes { space = space.change(c, left[i]) }
+        space = space.shifted(-p.origin.0, -p.origin.1)
+        spaces.push(space)
+        if !seen[i] { continue }
+        let end = space.sideways(Most { a: std.f64.sqrt(p.size.0 * p.size.0 + p.size.1 * p.size.1), ..NONE })
+        let most = end.across
+        let deep = end.into
+        // Never nearer to the eye, and never further from its axis, than at a corner now and the way to go.
+        let depth = std.f64.INFINITY
+        let wide = 0.0f64
+        for (x, y) in [(0.0f64, 0.0f64), (p.size.0, 0.0), (0.0, p.size.1), (p.size.0, p.size.1)] {
+            let q = space.o.plus(space.x, still(x)).plus(space.y, still(y))
+            if s.eye is .Some(eye) {
+                let d = eye - q.v.z
+                depth = std.f64.min(depth, d)
+                wide = std.f64.max(wide, std.f64.sqrt(q.v.x * q.v.x + q.v.y * q.v.y))
+                let w = eye / d
+                let wd = w * q.d.z / d
+                let wdd = (2.0 * wd * q.d.z + w * q.dd.z) / d
+                out.dots.push(Dot { x: q.v.x * w, y: q.v.y * w, ddx: q.dd.x * w + 2.0 * q.d.x * wd + q.v.x * wdd, ddy: q.dd.y * w + 2.0 * q.d.y * wd + q.v.y * wdd })
+            } else { out.dots.push(Dot { x: q.v.x, y: q.v.y, ddx: q.dd.x, ddy: q.dd.y }) }
+        }
+        if s.eye is .Some(eye) {
+            let d = depth - ahead * deep.b
+            // Too close to the eye: no limit, and the proof fails.
+            if !(d > 1.0) { out.near.push(std.f64.INFINITY); out.rough.push(std.f64.INFINITY); continue }
+            let a = eye / d
+            let b = a * deep.b / d
+            let c = (2.0 * b * deep.b + a * deep.c) / d
+            let e = (3.0 * c * deep.b + 3.0 * b * deep.c + a * deep.d) / d
+            let on = Most { a: wide + ahead * most.b, ..most }.times(Most { a, b, c, d: e })
+            out.near.push(on.b * ahead)
+            out.rough.push(on.d)
+        } else { out.near.push(most.b * ahead); out.rough.push(most.d) }
+    }
+}

@@ -1,0 +1,199 @@
+/// A GPT that has read the source of Blood and dreams up functions of its own, in the style sheet.
+/// Its numbers, on strips of paper, are a beating heart.
+namespace dream
+
+const WAVES: u64 = 24
+const EYE: f64 = 1300.0
+const OVER: f64 = 0.45
+/// Numbers on a strip.
+const WIDE: u64 = 32
+/// Seconds for each dream, and how many there are before they come again.
+const PACE: u64 = 6
+const DREAMS: u64 = 12
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { show() } }
+
+/// What `learn` has written down: the letters, the shape and the numbers in thousandths.
+struct Mind { letters: str, shape: gpt.Shape, p: Vec<f64> }
+
+fn remember(text: str) -> Mind fails { std.Malformed, std.Overflow } {
+    let lines = text.lines()
+    let sizes = lines[1].split(" ")
+    let p: Vec<f64> = []
+    for x in lines[2].split(" ") { p.push(std.num.parse_i64(x)?.to_f64() / 1000.0) }
+    Mind { letters: lines[0].clone(), shape: gpt.Shape { letters: lines[0].len() + 1, places: std.num.parse_u64(sizes[0])?, width: std.num.parse_u64(sizes[1])?, heads: std.num.parse_u64(sizes[2])?, layers: std.num.parse_u64(sizes[3])? }, p }
+}
+
+fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    try {
+        let args = std.os.args()
+        let mind = remember(std.sys.Fs.read_text(if args.len() > 0 { args[0] } else { "gpt/dream.txt" })?)?
+        if args.len() == 3 {
+            // Just its words: so many, at this temperature.
+            let end = mind.letters.len()
+            let count = std.num.parse_u64(args[1])?
+            let warm = std.num.parse_f64(args[2])?
+            let say = std.tasks.par_map_dynamic([i for i in 0..count], 1, |i: u64| -> str { "fn ${learn.told(mind.letters, gpt.speak(mind.shape, mind.p, end, end, warm, page.Dice { state: i + 1 }))}\n" })
+            for line in say { std.sys.Stdio.write_out(line)? }
+            return 0
+        }
+        let (html, _) = draw(mind)?
+        std.sys.Stdio.write_out(html)?
+        0
+    } catch {
+        page.Broken { why } | spring.TooHard { why } => { std.sys.Stdio.eprintln(why); 1 }
+        _ => { std.sys.Stdio.eprintln("usage: dream gpt/dream.txt > demo/dream.html"); 1 }
+    }
+}
+
+/// The places on a round body, belt by belt: for each strip its belt's height and where it is on the
+/// outline there. `outline` gives the middle and the half width of each lobe at a height from 0 to 1.
+fn belts(n: u64, lobes: f64 -> Vec<(f64, f64)>, high: f64, deep: f64) -> Vec<page.Pose> {
+    // So many belts that the strips of one follow each other without gaps.
+    let rows: u64 = 34
+    let around: Vec<(f64, f64, f64)> = []
+    let whole = 0.0f64
+    for i in 0..rows {
+        let y = (i.to_f64() + 0.5) / rows.to_f64()
+        for (x, r) in lobes(y) { around.push((y, x, r)); whole += r + 9.0 }
+    }
+    let out: Vec<page.Pose> = []
+    let share = 0.0f64
+    for (y, x, r) in around {
+        let from = (share / whole * n.to_f64()).round().to_u64()
+        // The small belts at the tips get some too.
+        share += r + 9.0
+        let to = (share / whole * n.to_f64()).round().to_u64()
+        for k in from..to {
+            let a = (k - from).to_f64() / (to - from).to_f64() * 360.0 + y * 400.0
+            let (sin, cos) = gpt.deg(a % 360.0)
+            out.push(page.Pose { x: x + sin * r, y: (y - 0.5) * high, z: cos * r * deep, turn_y: a % 360.0 - 180.0 * (if a % 360.0 > 180.0 { 2.0 } else { 0.0 }), wide: 2.0 * std.f64.PI * r / (to - from).to_f64() / 404.0 * 1.04, high: high / rows.to_f64() / 12.0 * 0.96 })
+        }
+    }
+    out
+}
+
+/// A heart: two lobes that grow together and end in a point.
+fn heart(y: f64) -> Vec<(f64, f64)> {
+    // The curve x = 16 sin^3 t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t, cut at this height.
+    let at = 11.9 - y * 28.8
+    let cuts: Vec<f64> = []
+    let before = 0.0f64
+    for i in 0..2001u64 {
+        let t = std.f64.PI * i.to_f64() / 2000.0
+        let h = 13.0 * std.f64.cos(t) - 5.0 * std.f64.cos(2.0 * t) - 2.0 * std.f64.cos(3.0 * t) - std.f64.cos(4.0 * t)
+        if i > 0 && (h - at) * (before - at) <= 0.0 { let s = std.f64.sin(t); cuts.push(16.0 * s * s * s * 15.0) }
+        before = h
+    }
+    if cuts.len() == 1 { return [(0.0, std.f64.max(cuts[0], 3.0))] }
+    if cuts.len() < 2 { return [] }
+    let inner = std.f64.min(cuts[0], cuts[1])
+    let outer = std.f64.max(cuts[0], cuts[1])
+    [(-(inner + outer) / 2.0, (outer - inner) / 2.0), ((inner + outer) / 2.0, (outer - inner) / 2.0)]
+}
+
+/// A drop: round below, and ending in a point above.
+fn drop(y: f64) -> Vec<(f64, f64)> {
+    let t = std.f64.PI * y
+    let r = 150.0 * std.f64.sin(t) * std.f64.pow(std.f64.sin(t / 2.0), 1.6)
+    [(0.0, std.f64.max(r, 3.0))]
+}
+
+/// All numbers of strip `i`, in lines of 16.
+fn numbers(mut p: page.Page, m: Mind, i: u64) {
+    for j in i * WIDE..std.num.min(i * WIDE + WIDE, m.p.len()) { p.text("${if j % 16 == 0 && j > i * WIDE { "\n" } else { "" }}${gpt.padded(m.p[j])}") }
+}
+
+/// The alphabet as a counter style, so that the number of a letter becomes the letter.
+fn Mind.alphabet(m: Mind) -> str {
+    let out = "@counter-style letters{system:fixed 0;symbols:"
+    for i in 0..m.letters.len() {
+        let c = m.letters[i..i + 1]
+        // A space would vanish at the end of a line, and two signs mean something in a CSS string.
+        out.push(if c == " " { "\"\\a0\" " } else if c == "\"" { "\"\\22\" " } else if c == "\\" { "\"\\5c\" " } else { "\"$c\" " })
+    }
+    out.push("\"\";suffix:\"\"}")
+    out
+}
+
+fn draw(m: Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
+    let end = m.letters.len()
+    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "" }
+    b.think()
+    let n = (m.p.len() + WIDE - 1) / WIDE
+    let d = page.Dice { state: 3 }
+    let one = belts(n, { y => heart(y) }, 430.0, 0.62)
+    let two = belts(n, { y => drop(y) }, 430.0, 1.0)
+    let heap: Vec<page.Pose> = [page.Pose { x: (d.normal() * 190.0).clamp(-460.0, 460.0), y: 205.0 - d.next() * 30.0, z: d.normal().clamp(-2.0, 2.0) * 70.0, turn_y: d.within(-40.0, 40.0), turn_x: d.within(-60.0, 60.0), turn: d.within(-80.0, 80.0), wide: 0.4, high: 0.9 } for _ in 0..n]
+    let poses = [one, two, heap]
+    let leader: Vec<Option<u64>> = [if i == 0 { Option<u64>.None } else { .Some((i - 1) / 3) } for i in 0..WAVES]
+    let ways: Vec<f64> = Vec.filled(WAVES, 1.0)
+    for i in 0..n { for a in poses { for z in poses { ways[i * WAVES / n] = std.f64.max(ways[i * WAVES / n], a[i].way(z[i], 203.0, EYE, OVER)) } } }
+    let f = page.fly(leader, scene.Feel { selector: "", opens: true, pull: 9000.0, link: 5000.0, drag: 9.0, stiff: 0.001, paces: [] }, ways, 2.0, OVER)?
+    page.write("A GPT dreams in Blood") { p =>
+        p.css("/* ${m.p.len()} numbers, trained in Blood on the source of Blood. No script: the style sheet thinks. */")
+        p.css(LOOK)
+        p.css(m.alphabet())
+        p.css(b.names)
+        p.css(b.css)
+        for w in 0..WAVES { p.css(".w$w{--c:${f.curves[w]}}") }
+        for k in 0..11u64 { p.css(".strip:nth-child(11n+$k){--tone:${20 + (k * 7) % 17}%}") }
+        p.css(".dream{${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }};--go:1;animation:seed ${PACE * DREAMS}s infinite}")
+        p.css("@keyframes seed{${page.join(DREAMS, "") { k => "${gpt.moment((k * PACE).to_f64(), (DREAMS * PACE).to_f64())}{--seed:${k * 3 + 1};animation-timing-function:step-end}" }}to{--seed:1}}")
+        p.css(".dream b::before{animation:say ${PACE}s infinite both}")
+        p.css(".strip{transform:var(--t0);transition:transform ${f.ms}ms var(--c)}")
+        for k in 1..3u64 { p.css(":root:has(#shape$k:checked) .strip{transform:var(--t$k)}") }
+        p.tag("main") { p =>
+            p.div(".stage") { p =>
+                p.div(".room") { p =>
+                    p.div(".beat") { p =>
+                        for i in 0..n {
+                            p.tag("p.strip.w${i * WAVES / n}[style=${page.join(3, ";") { k => "--t$k:${poses[k][i].css()}" }}]") { p =>
+                                numbers(mut p, m, i)
+                            }
+                        }
+                    }
+                }
+            }
+            p.tag("p.dream") { p =>
+                p.put("em", "fn ")
+                for t in 0..m.shape.places { p.html("<i class=\"p$t\"><b>") }
+                for _ in 0..m.shape.places { p.html("</b></i>") }
+            }
+            p.tag("form") { p =>
+                let names = ["Heart", "Drop", "Heap"]
+                for k in 0..3u64 { p.html("<label><input type=radio name=shape id=shape$k${if k == 0 { " checked" } else { "" }}>${names[k]}</label>") }
+                let warmth = ["Cool", "Warm", "Fever"]
+                for k in 0..3u64 { p.html("<label${if k == 0 { " class=gap" } else { "" }}><input type=radio name=warm id=warm$k${if k == 1 { " checked" } else { "" }}>${warmth[k]}</label>") }
+            }
+        }
+    }?
+}
+
+const LOOK: str = "
+:root { color-scheme: dark; background: #16060a; color: #f3e9d8 }
+body { margin: 0 }
+main { display: grid; justify-items: center; overflow: hidden; padding: 12px 0 24px }
+.stage { position: relative; width: 960px; height: 540px; perspective: 1300px }
+.room { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; animation: sway 17s ease-in-out infinite alternate }
+@keyframes sway { from { transform: rotateX(-6deg) rotateY(-32deg) } to { transform: rotateX(4deg) rotateY(32deg) } }
+.beat { transform-style: preserve-3d; animation: beat 1.2s infinite }
+/* Lub, dub. */
+@keyframes beat { 0%, 62%, to { transform: scale3d(1, 1, 1); animation-timing-function: ease-in } 9% { transform: scale3d(1.075, 1.06, 1.1); animation-timing-function: ease-out } 24% { transform: scale3d(.99, .99, .99); animation-timing-function: ease-in } 33% { transform: scale3d(1.045, 1.035, 1.06); animation-timing-function: ease-out } }
+.strip { position: absolute; left: -202px; top: -6px; width: 404px; height: 12px; margin: 0; background: hsl(355 88% var(--tone)); color: #ff9c8a; font: 6.6px/6px ui-monospace, Menlo, monospace; white-space: pre; overflow: hidden; will-change: transform }
+.dream { margin: 0 0 18px; min-height: 1.5em; font: 30px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap }
+.dream em { font-style: normal; color: #ff6a55 }
+i, b { font: inherit }
+/* The less sure it is of a letter, the redder the letter. */
+b { counter-reset: sign var(--sign); color: color-mix(in srgb, #ff6a55, #f3e9d8 calc(100% * var(--sure))) }
+b::before { content: counter(sign, letters); animation-delay: calc(var(--at) * 45ms) !important }
+@keyframes say { 0%, 8% { visibility: hidden } 9%, 62% { visibility: visible } 65%, to { visibility: hidden } }
+.dream { --warm: .6 } :root:has(#warm0:checked) .dream { --warm: .3 } :root:has(#warm2:checked) .dream { --warm: 1.2 }
+form { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; font: 15px/1 ui-sans-serif, system-ui, sans-serif }
+label { display: grid; place-items: center; height: 36px; padding: 0 14px; box-sizing: border-box; border-radius: 4px; cursor: pointer }
+label.gap { margin-left: 24px }
+label:has(:checked) { background: #f3e9d8; color: #2a1a17 } label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px }
+input { position: absolute; opacity: 0; pointer-events: none }
+@media (max-width: 980px) { .stage { zoom: .72 } .dream { font-size: 21px } } @media (max-width: 600px) { .stage { zoom: .4 } .dream { font-size: 12px } label.gap { margin-left: 0 } }
+@media (prefers-reduced-motion: reduce) { .room, .beat, b::before { animation: none !important } .strip { transition: none } }
+"

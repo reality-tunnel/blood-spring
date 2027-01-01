@@ -1,0 +1,333 @@
+/// Finds the curves and proves how close they are.
+namespace scene
+
+/// The real motion at `parts` + 1 moments, `ms` in all, and what the screen shows of it.
+struct Real { ms: u64, parts: u64, left: Vec<Left>, look: Look, last: f64 }
+
+/// The curves of the parts that move, in their order. `pixels` is proven.
+struct Answer { ms: u64, parts: u64, curves: Vec<Vec<spring.Point>>, pixels: f64 }
+
+fn Real.pause(r: Real) -> f64 { r.ms.to_f64() / 1000.0 / r.parts.to_f64() }
+
+fn Scene.nothing_left(s: Scene) -> Vec<Left> { Vec.filled(s.parts.len(), Left { now: still(0.0), most: Most { a: 0.0, b: 0.0, c: 0.0, d: 0.0 } }) }
+
+fn largest(x: [f64]) -> f64 {
+    let most = 0.0f64
+    for v in x { most = std.f64.max(most, v) }
+    most
+}
+
+/// How far any corner can still be from its last place on the screen, now and ever after.
+fn Scene.rest(s: Scene, net: Net, seen: [bool], energy: f64) -> f64 {
+    let left = s.nothing_left()
+    for i in 0..s.parts.len() {
+        let r = net.reach(energy, s.parts[i].mix)
+        left[i] = s.parts[i].sized(Left { now: still(0.0), most: Most { a: r, b: r, c: 0.0, d: 0.0 } }, 1.0)
+    }
+    let out = Look { dots: [], near: [], rough: [] }
+    s.look(seen, left, 1.0, mut out)
+    largest(out.near)
+}
+
+/// For a size that goes by factors: what is left of the plain way from `start` to `goal`, if `left` is
+/// what is left of the factors. The browser only knows the plain way.
+fn Part.sized(p: Part, left: Left, ahead: f64) -> Left {
+    if !p.by_factors { return left }
+    let c = p.changes[p.changes.len() - 1]
+    // size = goal * (start / goal)^left
+    let log = std.f64.ln(c.start / c.goal)
+    let whole = c.start / c.goal - 1.0
+    let x = left.now
+    let m = left.most
+    let here = std.f64.exp(log * x.v) / whole
+    let k = log.abs()
+    let most = here.abs() * std.f64.exp(k * ahead * m.b) * k
+    Left {
+        now: Moving { v: here - 1.0 / whole, d: here * log * x.d, dd: here * log * (x.dd + log * x.d * x.d) }
+        most: Most { a: (here - 1.0 / whole).abs() + ahead * most * m.b, b: most * m.b, c: most * (m.c + k * m.b * m.b), d: most * (m.d + 3.0 * k * m.b * m.c + k * k * m.b * m.b * m.b) }
+    }
+}
+
+/// What is left for each part when the springs are at `x`, and limits for the next `ahead` seconds.
+fn Scene.left(s: Scene, net: Net, x: [f64], ahead: f64) -> Vec<Left> {
+    let all = net.now(x)
+    let out = s.nothing_left()
+    for i in 0..s.parts.len() {
+        if s.parts[i].mix.is_empty() { continue }
+        let now = still(0.0)
+        let jolt = 0.0f64
+        let fourth = 0.0f64
+        for m in s.parts[i].mix {
+            now = Moving { v: now.v + m.share * x[m.of], d: now.d + m.share * all.speeds[m.of], dd: now.dd + m.share * all.bends[m.of] }
+            jolt += m.share * all.jolts[m.of]
+            fourth += m.share * all.fourth[m.of]
+        }
+        // From the last limit back to the first: each can only grow as fast as the next one allows.
+        let d = jolt.abs() + ahead * fourth
+        let c = now.dd.abs() + ahead * d
+        let b = now.d.abs() + ahead * c
+        out[i] = s.parts[i].sized(Left { now, most: Most { a: now.v.abs() + ahead * b, b, c, d } }, ahead)
+    }
+    out
+}
+
+fn Scene.real(s: Scene, net: Net, seen: [bool]) -> Real fails { spring.TooHard } {
+    // Long enough that what still moves afterwards is a third of what is allowed.
+    let ms: u64 = 0
+    let x = net.begin()
+    let strict = largest(s.strict(seen))
+    while s.rest(net, seen, net.energy(x)) * strict > s.within / 3.0 {
+        x = net.after(x, 0.001)
+        ms += 1
+        if ms > spring.LONGEST { fail spring.TooHard { why: "it takes more than 10 seconds to settle" } }
+    }
+    // Few moments make it quick, but then the proof has to allow much for what happens between them.
+    for parts in [1000u64, 2000, 5000] {
+        let r = s.sampled(net, seen, ms, parts)
+        if r.between() <= s.within * 0.06 { return r }
+    }
+    s.sampled(net, seen, ms, 10_000)
+}
+
+/// How many pixels the proof has to allow for what the real motion does between two moments.
+fn Real.between(r: Real) -> f64 {
+    let h = r.pause()
+    let most = 0.0f64
+    for d in r.look.dots { most = std.f64.max(most, length(d.ddx, d.ddy)) }
+    h * h / 8.0 * (most + h * largest(r.look.rough))
+}
+
+fn Scene.sampled(s: Scene, net: Net, seen: [bool], ms: u64, parts: u64) -> Real {
+    let h = ms.to_f64() / 1000.0 / parts.to_f64()
+    let r = Real { ms, parts, left: [], look: Look { dots: [], near: [], rough: [] }, last: 0.0 }
+    let x = net.begin()
+    for _ in 0..parts + 1 {
+        let left = s.left(net, x, h)
+        s.look(seen, left, h, mut r.look)
+        for l in left { r.left.push(l) }
+        r.last = net.energy(x)
+        x = net.after(x, h)
+    }
+    r.last = s.rest(net, seen, r.last)
+    r
+}
+
+/// How many pixels a corner moves at most, for the whole way of part `i` alone.
+fn Scene.weight(s: Scene, seen: [bool], i: u64) -> f64 {
+    let most = 0.0f64
+    for v in [0.0f64, 1.0] {
+        let left = s.nothing_left()
+        for k in 0..left.len() { left[k] = Left { now: still(v), most: Most { a: v, b: if k == i { 1.0 } else { 0.0 }, c: 0.0, d: 0.0 } } }
+        let out = Look { dots: [], near: [], rough: [] }
+        s.look(seen, left, 0.001, mut out)
+        most = std.f64.max(most, largest(out.near) * 1000.0)
+    }
+    most
+}
+
+/// The proof, from the numbers as printed: how far any corner can be from its real place on the
+/// screen, at any moment and after the end. Between two moments the distance bends away from a
+/// straight line by h^2 / 8 of the change of its speed at most, and that is known at each moment.
+fn Scene.proof(s: Scene, seen: [bool], r: Real, curves: Vec<Vec<spring.Point>>) -> f64 needs { std.tasks.Tasks } { largest(s.proofs(seen, r, curves)) }
+
+/// Where three layers of a size can be under way at once, each multiplies the errors of the others, by
+/// as much as the size changes at most. So the proof counts each error in and around such a part that
+/// many times, for each part that is seen.
+fn Scene.strict(s: Scene, seen: [bool]) -> Vec<f64> {
+    let all: Vec<f64> = []
+    let out: Vec<f64> = []
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        let times = if p.inside is .Some(k) { all[k] } else { 1.0f64 }
+        if p.by_factors { let c = p.changes[p.changes.len() - 1]; times *= std.f64.max(c.start / c.goal, c.goal / c.start) }
+        all.push(times)
+        if seen[i] { out.push(times) }
+    }
+    out
+}
+
+/// The same for each part that is seen, in their order.
+fn Scene.proofs(s: Scene, seen: [bool], r: Real, curves: Vec<Vec<spring.Point>>) -> Vec<f64> needs { std.tasks.Tasks } {
+    // In 40 stretches side by side. Each ends at the moment where the next begins, so none is left out.
+    let stretches: Vec<u64> = [i for i in 0u64..40]
+    let found = std.tasks.par_map_dynamic(stretches, 1, |i: u64| -> Vec<f64> { s.stretch(seen, r, curves, r.parts * i / 40, r.parts * (i + 1) / 40) })
+    let worst: Vec<f64> = Vec.filled(found[0].len(), r.last)
+    for one in found { for k in 0..one.len() { worst[k] = std.f64.max(worst[k], one[k]) } }
+    let strict = s.strict(seen)
+    for k in 0..worst.len() { worst[k] *= strict[k] }
+    worst
+}
+
+/// The same from moment `first` to moment `last`, both included.
+fn Scene.stretch(s: Scene, seen: [bool], r: Real, curves: Vec<Vec<spring.Point>>, first: u64, last: u64) -> Vec<f64> {
+    let h = r.pause()
+    let n = s.parts.len()
+    let seg: Vec<u64> = Vec.filled(curves.len(), 1)
+    let worst: Vec<f64> = Vec.filled(r.look.rough.len() / (r.parts + 1), 0.0)
+    let left = s.nothing_left()
+    let out = Look { dots: [], near: [], rough: [] }
+    let before: Vec<f64> = []
+    for at in first..last + 1 {
+        let k: u64 = 0
+        for i in 0..n {
+            if !s.parts[i].moves() { continue }
+            // At a point of the curve, the slope after it counts.
+            while seg[k] + 1 < curves[k].len() && curves[k][seg[k]].at <= at { seg[k] += 1 }
+            let p = curves[k][seg[k] - 1]
+            let q = curves[k][seg[k]]
+            let slope = (q.height - p.height).to_f64() / (q.at - p.at).to_f64() / spring.UNIT
+            let v = 1.0 - p.height.to_f64() / spring.UNIT - slope * (at - p.at).to_f64()
+            let fast = slope.abs() / h
+            left[i] = Left { now: Moving { v, d: -slope / h, dd: 0.0 }, most: Most { a: v.abs() + slope.abs(), b: fast, c: 0.0, d: 0.0 } }
+            k += 1
+        }
+        out.dots.clear()
+        out.near.clear()
+        out.rough.clear()
+        s.look(seen, left, h, mut out)
+        let corners = out.dots.len()
+        let boxes = out.rough.len()
+        for j in 0..corners {
+            let a = out.dots[j]
+            let b = r.look.dots[at * corners + j]
+            let off = length(a.x - b.x, a.y - b.y)
+            // What came before is still open until its second end is known.
+            if at > first { worst[j / 4] = std.f64.max(worst[j / 4], off + before[j]) } else { before.push(0.0) }
+            let extra = h * h / 8.0 * (length(a.ddx - b.ddx, a.ddy - b.ddy) + h * (out.rough[j / 4] + r.look.rough[at * boxes + j / 4]))
+            if at < last { worst[j / 4] = std.f64.max(worst[j / 4], off + extra) }
+            before[j] = extra
+        }
+    }
+    worst
+}
+
+fn length(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+
+/// Curves with few points that keep every corner within the promise.
+fn Scene.solve(s: Scene, f: Feel) -> Answer needs { std.tasks.Tasks } fails { spring.TooHard } {
+    let net = s.net(f)?
+    let seen = s.seen()
+    if !seen.contains(true) { fail spring.TooHard { why: "no moving part has a size" } }
+    let r = s.real(net, seen)?
+    let moving: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].moves()]
+    let weights: Vec<f64> = [std.f64.max(s.weight(seen, i), 0.001) for i in moving]
+    // Points at every moment give the fewest of them. With many parts that takes long, so they start
+    // with a thousand places to choose from, and get more only if those aren't enough.
+    for apart in if moving.len() <= 50 { [1u64, 1, 1] } else { [r.parts / 1000, r.parts / 2500, 1] } {
+        if apart > 0 && (s.search(r, seen, moving, weights, apart)) is .Some(a) { return a }
+        if apart == 1 { break }
+    }
+    fail spring.TooHard { why: "no curve is that close" }
+}
+
+fn Scene.search(s: Scene, r: Real, seen: [bool], moving: [u64], weights: [f64], apart: u64) -> Option<Answer> needs { std.tasks.Tasks } {
+    let best: Option<Answer> = .None
+    let fewest = std.u64.MAX
+    let heaviest = largest(weights)
+    // Points on the curve are found quickly and show how much room each part can have. At the end
+    // they may also lie beside it.
+    let free = false
+    // First with one share for all. Errors of nested parts add up, and then this power gives the
+    // fewest points. Errors of parts beside one another don't, and each can use all there is.
+    let start: Vec<f64> = []
+    for power in [2.0f64 / 3.0, 1.0] {
+        let low = 0.0f64
+        let high = 4.0f64
+        for _ in 0u64..(if moving.len() <= 50 { 9 } else { 5 }) {
+            let share = (low + high) / 2.0
+            let rooms = [share * s.within / heaviest * std.f64.pow(heaviest / w, power) for w in weights]
+            let .Some(curves) = s.curves(r, moving, rooms, apart, free) else { high = share; continue }
+            let pixels = s.proof(seen, r, curves)
+            if pixels > s.within { high = share; continue }
+            low = share
+            if count(curves) < fewest { fewest = count(curves); start = rooms; best = .Some(Answer { ms: r.ms, parts: r.parts, curves: move curves, pixels }) }
+        }
+    }
+    if start.is_empty() { return .None }
+    // Then each part that carries no other takes what is left of its own allowance. The parts that
+    // carry others keep little: a few points more there save some in every part they carry.
+    let boxes: Vec<Option<u64>> = []
+    for i in moving {
+        let box: u64 = 0
+        for k in 0..i { if seen[k] { box += 1 } }
+        boxes.push(if seen[i] && !s.carries(i) { .Some(box) } else { .None })
+    }
+    for (keep, beside) in [(1.0f64, false), (0.4, false), (0.15, false), (1.0, true), (0.5, true)] {
+        free = beside
+        let rooms = [if boxes[k].is_some() { start[k] } else { start[k] * keep } for k in 0..start.len()]
+        // The parts that carry others stay as they are here, so the error of each other part is its
+        // own affair, and each can remember the best curve it ever had.
+        let own: Vec<Vec<spring.Point>> = []
+        let good = rooms.clone()
+        for round in 0u64..(if beside { 4 } else { 6 }) {
+            let .Some(curves) = s.curves(r, moving, rooms, apart, free) else { break }
+            let worst = s.proofs(seen, r, curves)
+            for k in 0..rooms.len() {
+                if round == 0 { own.push([]) }
+                let .Some(b) = boxes[k] else { own[k] = curves[k].clone(); continue }
+                let left = s.within / worst[b]
+                if left >= 1.0 && (own[k].is_empty() || curves[k].len() < own[k].len()) { own[k] = curves[k].clone(); good[k] = rooms[k] }
+                rooms[k] *= if left >= 1.0 { std.f64.min(left * 0.995, 1.6) } else { left * 0.97 }
+            }
+        }
+        let whole = !own.is_empty()
+        for c in own { if c.is_empty() { whole = false } }
+        if !whole || count(own) >= fewest { continue }
+        // The proof of all of them together, as they will be printed.
+        let pixels = s.proof(seen, r, own)
+        if pixels > s.within { continue }
+        fewest = count(own)
+        best = .Some(Answer { ms: r.ms, parts: r.parts, curves: move own, pixels })
+        // From here on with the rooms that were good.
+        for k in 0..start.len() { start[k] = good[k] }
+    }
+    // In a chain nearly every part carries others. So in a small scene all rooms are tried together.
+    if moving.len() > 50 { return best }
+    free = true
+    let low = 0.3f64
+    let high = 1.5f64
+    for _ in 0u64..7 {
+        let share = (low + high) / 2.0
+        let rooms = [x * share for x in start]
+        let .Some(curves) = s.curves(r, moving, rooms, apart, free) else { high = share; continue }
+        let pixels = s.proof(seen, r, curves)
+        if pixels > s.within { high = share; continue }
+        low = share
+        if count(curves) < fewest { fewest = count(curves); best = .Some(Answer { ms: r.ms, parts: r.parts, curves: move curves, pixels }) }
+    }
+    best
+}
+
+fn count(curves: Vec<Vec<spring.Point>>) -> u64 {
+    let n: u64 = 0
+    for c in curves { n += c.len() }
+    n
+}
+
+/// Whether another part sits in this one.
+fn Scene.carries(s: Scene, i: u64) -> bool {
+    for p in s.parts { if p.inside is .Some(k) && k == i { return true } }
+    false
+}
+
+/// One curve for each part that moves, `rooms[k]` of its way from the real motion at most. No curve
+/// depends on another, and the results keep their order, so any number of cores gives the same.
+fn Scene.curves(s: Scene, r: Real, moving: [u64], rooms: [f64], apart: u64, free: bool) -> Option<Vec<Vec<spring.Point>>> needs { std.tasks.Tasks } {
+    let order: Vec<u64> = [k for k in 0..moving.len()]
+    let found = std.tasks.par_map_dynamic(order, 1, |k: u64| -> Vec<spring.Point> {
+        let real: Vec<f64> = [1.0 - r.left[at * s.parts.len() + moving[k]].now.v for at in 0..r.parts + 1]
+        // No more digits than it takes: a tenth of the room.
+        let grain = 1.0f64
+        while grain < 1000.0 && grain * 100.0 <= rooms[k] * spring.UNIT { grain *= 10.0 }
+        let height: Vec<i64> = [((x * spring.UNIT / grain).round() * grain).to_i64() for x in real]
+        height[0] = 0
+        // The proof takes care of what is left at the end, so the search needn't.
+        height[r.parts] = 100_000
+        real[r.parts] = 1.0
+        // None at all stands for: no curve is that close.
+        if free { spring.beside(real, rooms[k], apart, grain) catch { spring.TooHard { .. } => [] } }
+        else { spring.fewest(real, height, rooms[k], apart) catch { spring.TooHard { .. } => [] } }
+    })
+    for c in found { if c.is_empty() { return .None } }
+    .Some(found)
+}

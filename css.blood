@@ -1,0 +1,31 @@
+/// The curve as text.
+namespace spring
+
+/// `value` / 10^`digits` without trailing zeros: 1234 with 4 digits is 0.1234.
+fn decimal(value: i64, digits: u64) -> str {
+    let sign = if value < 0 { "-" } else { "" }
+    let rest = value.abs().to_u64()
+    let scale: u64 = 1
+    for _ in 0..digits { scale *= 10 }
+    let whole = rest / scale
+    let part = rest % scale
+    if part == 0 { return "$sign$whole" }
+    let width = digits
+    while part % 10 == 0 { part /= 10; width -= 1 }
+    let tail = "$part"
+    while tail.len() < width { tail = "0$tail" }
+    "$sign$whole.$tail"
+}
+
+pub fn Curve.css(c: Curve) -> str {
+    let out = "linear("
+    for i in 0..c.points.len() {
+        let p = c.points[i]
+        if i > 0 { out.push(", ") }
+        out.push(decimal(p.height, 5))
+        // The first and the last are at 0% and 100% by themselves.
+        if i > 0 && i + 1 < c.points.len() { out.push(" ${decimal((p.at * (10_000 / c.parts)).to_i64(), 2)}%") }
+    }
+    out.push(")")
+    out
+}

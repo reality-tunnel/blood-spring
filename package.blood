@@ -1,0 +1,5 @@
+Package {
+    name: "spring"
+    version: "0.1.0"
+    entry: "spring.main"
+}

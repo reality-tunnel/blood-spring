@@ -1,0 +1,198 @@
+/// Writes the style sheet.
+namespace scene
+
+fn px(x: f64) -> str { "${spring.decimal((x * 1000.0).round().to_i64(), 3)}px" }
+
+fn Answer.css(a: Answer, s: Scene, f: Feel) -> str {
+    let way = if f.opens { "open" } else { "close" }
+    let body = ""
+    let points: u64 = 0
+    let k: u64 = 0
+    for p in s.parts {
+        if !p.moves() { continue }
+        points += a.curves[k].len()
+        let c = spring.Curve { ms: a.ms, parts: a.parts, points: a.curves[k].clone(), error: 0.0 }
+        body.push("  --$way-${p.name}: ${c.css()};\n")
+        k += 1
+    }
+    let proven = spring.decimal((a.pixels * 1000.0).ceil().to_i64(), 3)
+    let all = f.selector.clone()
+    let times = ""
+    for p in f.paces {
+        all.push(", ${p.selector}")
+        times.push("${p.selector} { --$way-time: ${p.ms}ms; }\n")
+    }
+    "$all { /* $points points, no corner ever more than ${proven}px off */\n  --$way-time: ${a.ms}ms;\n$body}\n$times"
+}
+
+fn Part.leaves_its_plane(p: Part) -> bool {
+    for c in p.changes { if c.kind == .MoveZ || c.kind == .TurnX || c.kind == .TurnY { return true } }
+    false
+}
+
+/// Whether something inside part `i` leaves its plane. If nothing does, the browser may draw it flat,
+/// which looks the same and spares it the sorting.
+fn Scene.deep(s: Scene, i: u64) -> bool {
+    for k in i + 1..s.parts.len() {
+        if !(s.parts[k].inside is .Some(j) && j == i) { continue }
+        if s.parts[k].leaves_its_plane() || s.deep(k) { return true }
+    }
+    false
+}
+
+/// Places, sizes and transforms, as the proof took them.
+fn Scene.rules(s: Scene) -> str {
+    let out = ".${s.name} { position: relative; width: ${px(s.size.0)}; height: ${px(s.size.1)};${if s.eye is .Some(d) { " perspective: ${px(d)};" } else { "" }} }\n"
+    let still: Vec<str> = []
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        if p.moves() && s.freely { continue }
+        out.push(".${p.name} { position: absolute; left: ${px(p.at.0)}; top: ${px(p.at.1)}; width: ${px(p.size.0)}; height: ${px(p.size.1)};")
+        out.push(" transform-origin: ${px(p.origin.0)} ${px(p.origin.1)}; transform: ${p.closed};")
+        if s.deep(i) { out.push(" transform-style: preserve-3d;") }
+        if p.moves() && !s.freely {
+            out.push(" transition: transform var(--close-time) var(--close-${p.name}); }\n")
+            out.push("${s.when} .${p.name} { transform: ${p.open}; transition: transform var(--open-time) var(--open-${p.name}); }\n")
+            still.push(".${p.name}, ${s.when} .${p.name}")
+        } else { out.push(" }\n") }
+    }
+    if s.freely { return "$out${s.free_rules()}" }
+    out.push("@media (prefers-reduced-motion: reduce) {\n")
+    for x in still { out.push("  $x { transition: none; }\n") }
+    out.push("}\n")
+    out
+}
+
+/// Whether the two differ in any number. What can't be read is refused later, with its place.
+fn changes(closed: str, open: str) -> bool {
+    let a = transform(closed, 1) catch { Unclear { .. } => return true }
+    let b = transform(open, 1) catch { Unclear { .. } => return true }
+    for i in 0..std.num.min(a.len(), b.len()) { if a[i].1 != b[i].1 { return true } }
+    false
+}
+
+/// The classes of the elements that a part needs around it to turn freely, from the outside in.
+fn layers(name: str, closed: str, open: str) -> Vec<str> fails { Unclear } {
+    let a = transform(closed, 1)?
+    let b = transform(open, 1)?
+    let ways: u64 = 0
+    let sizes: u64 = 0
+    for i in 0..std.num.min(a.len(), b.len()) {
+        if a[i].1 == b[i].1 { continue }
+        if a[i].0 == .Scale || a[i].0 == .ScaleX || a[i].0 == .ScaleY { sizes += 1 } else { ways += 1 }
+    }
+    let out: Vec<str> = []
+    let outer = if sizes > 0 { "$name-way" } else { name.clone() }
+    for i in 0..2 * ways { out.push("$outer-${i + 1}") }
+    if sizes > 0 {
+        if ways > 0 { out.push(outer) }
+        out.push("$name-1")
+        out.push("$name-2")
+    }
+    out
+}
+
+/// A function of a transform as text, `x` in pixels or radians.
+fn Kind.css(k: Kind, x: f64) -> str {
+    let deg = spring.decimal((x * 180.0 / std.f64.PI * 1.0e6).round().to_i64(), 6)
+    let plain = spring.decimal((x * 1.0e6).round().to_i64(), 6)
+    match k {
+        .MoveX => "translateX(${plain}px)", .MoveY => "translateY(${plain}px)", .MoveZ => "translateZ(${plain}px)"
+        .TurnX => "rotateX(${deg}deg)", .TurnY => "rotateY(${deg}deg)", .TurnZ => "rotate(${deg}deg)"
+        .Scale => "scale($plain)", .ScaleX => "scaleX($plain)", .ScaleY => "scaleY($plain)"
+    }
+}
+
+/// An element of a part that turns freely: its layer, and its transform when that layer is off and on.
+struct Turn { layer: u64, off: str, on: str }
+
+/// The three layers as elements inside one another. Turns around one axis and moves along one add up
+/// in any order, so the layers of the next function can go backwards and share an element.
+fn Part.turns(p: Part) -> Vec<Turn> {
+    let out: Vec<Turn> = [Turn { layer: 0, off: "", on: "" }]
+    let forth = true
+    for c in p.changes {
+        let n = out.len()
+        if c.start == c.goal {
+            out[n - 1].off.push("${c.kind.css(c.start)} ")
+            out[n - 1].on.push("${c.kind.css(c.start)} ")
+            continue
+        }
+        for k in 0u64..3 {
+            let layer = if forth { k } else { 2 - k }
+            if k > 0 { out.push(Turn { layer, off: "", on: "" }) }
+            let at = out.len() - 1
+            // The first and the third layer open it, the second closes it again. Only one has the start.
+            // Moves and turns add up, sizes multiply.
+            let (off, on) = if p.by_factors {
+                let from = if k == 0 { c.start } else { 1.0 }
+                (from, from * (if layer == 1 { c.start / c.goal } else { c.goal / c.start }))
+            } else {
+                let from = if k == 0 { c.start } else { 0.0 }
+                (from, from + (if layer == 1 { c.start - c.goal } else { c.goal - c.start }))
+            }
+            out[at].off.push("${c.kind.css(off)} ")
+            out[at].on.push("${c.kind.css(on)} ")
+        }
+        forth = !forth
+    }
+    out
+}
+
+/// Rules for a scene that can be turned around at any time. `#open-0` to `#open-5` are its states.
+fn Scene.free_rules(s: Scene) -> str {
+    let id = s.when.replace(":root:has(#", "")
+    let id = id[0..(id.find("-1:") catch { NotFound => 0 })].clone()
+    let out = ""
+    let still = ""
+    for i in 0..s.parts.len() {
+        let p = s.parts[i]
+        if !p.moves() { continue }
+        let turns = p.turns()
+        for k in 0..turns.len() {
+            let t = turns[k]
+            let name = if k + 1 == turns.len() { p.name.clone() } else { "${p.name}-${k + 1}" }
+            let (x, y): (f64, f64) = if k == 0 { p.at } else { (0.0, 0.0) }
+            // The way that leads to a layer's state is an opening or a closing one.
+            let (to_off, to_on) = if t.layer == 1 { ("open", "close") } else { ("close", "open") }
+            out.push(".$name { position: absolute; left: ${px(x)}; top: ${px(y)}; width: ${px(p.size.0)}; height: ${px(p.size.1)}; transform-origin: ${px(p.origin.0)} ${px(p.origin.1)};")
+            if s.deep(i) || p.leaves_its_plane() { out.push(" transform-style: preserve-3d;") }
+            out.push(" transform: ${t.off}; transition: transform var(--$to_off-time) var(--$to_off-${p.name}); }\n")
+            out.push(":root:has(#$id-${t.layer + 1}:checked,#$id-${t.layer + 2}:checked,#$id-${t.layer + 3}:checked) .$name { transform: ${t.on}; transition: transform var(--$to_on-time) var(--$to_on-${p.name}); }\n")
+            still.push("${if still == "" { "" } else { "," }}.$name")
+        }
+    }
+    "$out@media (prefers-reduced-motion: reduce) { :root :is($still) { transition: none !important; } }\n"
+}
+
+/// The whole style sheet for the text of a scene.
+pub fn compile(text: str) -> str needs { std.tasks.Tasks } fails { Unclear, spring.TooHard } {
+    let s = read(text)?
+    // Three layers can be under way at once, and their errors add up. A swing can also bring a part
+    // nearer to the eye than one way alone, so each gets a little less than a third.
+    if s.freely { s.within *= 0.3 }
+    let back = s.back()
+    let out = ""
+    for f in s.feels {
+        let a = (if f.opens { s } else { back }).solve(f) catch { spring.TooHard { why } => fail spring.TooHard { why: "${f.selector}: $why" } }
+        out.push(a.css(s, f))
+    }
+    out.push(s.rules())
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 1 { std.sys.Stdio.eprintln("usage: scene FILE.scene > FILE.css"); return 2 }
+    try {
+        let text = std.sys.Fs.read_text(args[0])?
+        let css = provide { std.tasks.PoolTasks } { compile(text)? }
+        std.sys.Stdio.write_out(css)?
+        0
+    } catch {
+        Unclear { line, why } => { std.sys.Stdio.eprintln("${args[0]}:$line: $why"); 1 }
+        spring.TooHard { why } => { std.sys.Stdio.eprintln("${args[0]}: $why"); 1 }
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("can't read ${args[0]} or write the result"); 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("${args[0]} isn't text"); 1 }
+    }
+}

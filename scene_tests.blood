@@ -1,0 +1,407 @@
+namespace scene
+
+const HEAD: str = "scene .s { size: 400px 300px; perspective: 900px; open: .on; }\n"
+/// Depth without a tilt, and below it one with a tilt.
+const DEPTH: str = "part .a { size: 100px 80px; closed: translateZ(200px); open: translateZ(-3000px); }\npart .b { in: .a; size: 60px 40px; at: 90px 9px; closed: translate(200px, 9px) scale(0.3); open: translate(0px, 0px) scale(1); follows: .a; }\npart .c { in: .b; size: 60px 40px; closed: rotateX(80deg) translateZ(90px); open: rotateX(0deg) translateZ(0px); follows: .b; }\npart .d { in: .a; size: 70px 40px; closed: rotate(90deg); open: rotate(0deg); follows: .a; }\n"
+
+const FEEL: str = "opens { pull: 900; link: 2000; drag: 20; stiff: 0.004; }\n"
+
+/// Every kind of change, nested, off its middle, and with a branch: .c and .d both follow .b.
+const MIXED: str = "part .a { size: 0px 0px; at: 90px 40px; closed: translate3d(120px, -40px, 60px) scale(0.5); open: translate3d(0px, 0px, 0px) scale(1.2); }
+part .b { in: .a; size: 100px 80px; origin: 10px 90px; closed: rotateX(70deg) scaleY(0.4); open: rotateX(0deg) scaleY(1); follows: .a; }
+part .c { in: .b; size: 60px 60px; at: 100px 0px; origin: 0px 0px; closed: rotateY(-150deg) translateX(20px); open: rotateY(10deg) translateX(0px); follows: .b; with: .b .c; }
+part .d { in: .b; size: 50px 30px; at: 0px 80px; closed: rotate(200deg) scaleX(0.7) translateZ(30px); open: rotate(0deg) scaleX(1) translateZ(5px); follows: .b; }
+"
+
+fn why(text: str) -> str { read(text) catch { Unclear { line, why } => return "$line: $why" }; "fine" }
+
+test "a scene is read as written" {
+    let s = read("$HEAD$MIXED$FEEL")?
+    assert s.parts.len() == 4 && s.springs == [0, 1, 2, 3]
+    assert s.ties == [(1, 0), (2, 1), (3, 1)]
+    assert s.parts[2].mix.len() == 2 && s.parts[2].mix[1].of == 2 && s.parts[2].mix[1].share == 0.5
+    assert s.parts[3].origin == (25.0, 15.0)
+    assert (s.parts[1].changes[0].start - 1.2217304763960306).abs() < 1.0e-12
+    assert s.back().parts[1].changes[0].goal == s.parts[1].changes[0].start
+}
+
+test "a mistake is named with its line" {
+    assert why("$HEAD$MIXED$FEEL") == "fine"
+    assert why("/* one\ntwo */ $HEAD\npart .x { size: 1px 1px;\n closed: rotate(9deg);\n open: scale(2); }") == "4: `closed` and `open` of `.x` need the same functions in the same order"
+    assert why("${HEAD}part .x {\n size: 10 20px; }").starts_with("3: `10` needs its unit")
+    assert why("${HEAD}part .x {\n in: .y; }") == "3: there is no part `.y`"
+    assert why("${HEAD}part .x { closed: skew(3deg); }") == "2: `skew` isn't known here"
+    assert why("$HEAD${FEEL}part .x { transform: scale(2); }") == "1: nothing moves"
+    assert why("${HEAD}part .x {\n at: 1px 2.5px; }").starts_with("3: `at` takes whole pixels")
+    assert why("$HEAD/* no end") == "2: this comment doesn't end"
+    assert why("${HEAD}part .x { closed: scale(1); open: scale(2); follows: .x; }$FEEL") == "2: `.x` can't follow itself"
+}
+
+test "parts that only follow one another are refused" {
+    let s = read("${HEAD}part .x { size: 9px 9px; closed: scale(1); open: scale(2); follows: .y; }\npart .y { closed: scale(1); open: scale(2); follows: .x; }\n$FEEL") catch { Unclear { .. } => { assert false; return } }
+    let said = ""
+    let _ = s.net(s.feels[0]) catch { spring.TooHard { why } => { said = why; return } }
+    assert said != ""
+}
+
+// The other way to the same: the whole transition matrix, squared up from a short time.
+
+fn times(a: [f64], b: [f64], size: u64) -> Vec<f64> {
+    let out: Vec<f64> = Vec.filled(size * size, 0.0)
+    for i in 0..size {
+        for k in 0..size {
+            for j in 0..size { out[i * size + j] += a[i * size + k] * b[k * size + j] }
+        }
+    }
+    out
+}
+
+/// The transition matrix exp(A t): halve the time until the series is quick, then square it back up.
+fn Net.step(s: Net, t: f64) -> Vec<f64> {
+    let size = s.n * 2
+    let a: Vec<f64> = Vec.filled(size * size, 0.0)
+    for col in 0..size {
+        let x: Vec<f64> = Vec.filled(size, 0.0)
+        x[col] = 1.0
+        for i in 0..s.n {
+            a[i * size + col] = x[s.n + i] * t
+            a[(s.n + i) * size + col] = s.change(x, i) * t
+        }
+    }
+    let most = (s.top + s.drag + s.stiff * s.top + 1.0) * t
+    let halvings: u64 = 0
+    while most > 0.5 { most /= 2.0; halvings += 1 }
+    let small = std.f64.pow(0.5, halvings.to_f64())
+    for i in 0..a.len() { a[i] *= small }
+    let term: Vec<f64> = Vec.filled(size * size, 0.0)
+    for i in 0..size { term[i * size + i] = 1.0 }
+    let sum = term.clone()
+    for k in 1u64..15 {
+        term = [x / k.to_f64() for x in times(term, a, size)]
+        for i in 0..sum.len() { sum[i] += term[i] }
+    }
+    for _ in 0..halvings { sum = times(sum, sum, size) }
+    sum
+}
+
+fn apply(m: [f64], x: [f64]) -> Vec<f64> {
+    let n = x.len()
+    let out: Vec<f64> = Vec.filled(n, 0.0)
+    for i in 0..n { for j in 0..n { out[i] += m[i * n + j] * x[j] } }
+    out
+}
+
+fn plus(x: [f64], d: [f64], by: f64) -> Vec<f64> { [x[i] + by * d[i] for i in 0..x.len()] }
+
+fn slope(net: Net, x: [f64]) -> Vec<f64> { [if i < net.n { x[net.n + i] } else { net.change(x, i - net.n) } for i in 0..x.len()] }
+
+test "the matrix follows the equation, energy only falls, and it limits every spring" {
+    // The second one hardly has any friction to hide behind.
+    for feel in [FEEL, "opens { pull: 900; link: 2000; drag: 0.01; }\n"] { follow(read("$HEAD$MIXED$feel")?)? }
+}
+
+fn follow(s: Scene) fails { spring.TooHard } {
+    let net = s.net(s.feels[0])?
+    let x = net.begin()
+    let h = 0.0001f64
+    for k in 0u64..4000 {
+        // Runge-Kutta, step by tiny step.
+        let k1 = slope(net, x)
+        let k2 = slope(net, plus(x, k1, h / 2.0))
+        let k3 = slope(net, plus(x, k2, h / 2.0))
+        let k4 = slope(net, plus(x, k3, h))
+        let e = net.energy(x)
+        let (second, third) = net.bends(e)
+        for i in 0..net.n {
+            assert x[i].abs() <= net.reach(e, [Mix { of: i, share: 1.0 }]) + 1.0e-12
+            assert k1[net.n + i].abs() <= second
+        }
+        let y = [x[i] + h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]) for i in 0..x.len()]
+        let next = slope(net, y)
+        let a = net.now(x)
+        let b = net.now(y)
+        for i in 0..net.n {
+            assert (next[net.n + i] - k1[net.n + i]).abs() <= third * h * 1.0001
+            assert (b.bends[i] - a.bends[i] - h * a.jolts[i]).abs() <= h * h / 2.0 * a.fourth[i] * 1.0001 + 1.0e-9
+            assert (b.jolts[i] - a.jolts[i]).abs() <= h * a.fourth[i] * 1.0001
+        }
+        assert net.energy(y) <= e + 1.0e-12
+        x = y
+        if k % 1000 == 999 {
+            let z = apply(net.step(h * (k + 1).to_f64()), net.begin())
+            let series = net.after(net.begin(), h * (k + 1).to_f64())
+            for i in 0..x.len() {
+                assert (x[i] - z[i]).abs() < 1.0e-7
+                assert (series[i] - z[i]).abs() < 1.0e-9
+            }
+        }
+    }
+}
+
+fn seen_at(s: Scene, net: Net, t: f64, ahead: f64) -> Look {
+    let out = Look { dots: [], near: [], rough: [] }
+    s.look(s.seen(), s.left(net, apply(net.step(t), net.begin()), ahead), ahead, mut out)
+    out
+}
+
+const FREE: str = "scene .s { size: 400px 300px; perspective: 900px; open: .on; turns: freely; }\n"
+
+test "how corners speed up is right, and no corner breaks its limits before the next moment" {
+    for scene in [read("$FREE$DEPTH$FEEL")?, read("$FREE$DEPTH$FEEL")?.back(), read("$HEAD$DEPTH$FEEL")?, read("$HEAD$DEPTH$FEEL")?.back(), read("$HEAD$MIXED$FEEL")?, read("$HEAD$MIXED$FEEL")?.back(), read("scene .s { size: 9px 9px; open: .on; }\n$MIXED$FEEL")?] {
+        let net = scene.net(scene.feels[0])?
+        let e = 0.00005f64
+        for k in 1u64..40 {
+            let t = k.to_f64() * 0.007
+            let a = seen_at(scene, net, t, 0.002)
+            let before = seen_at(scene, net, t - e, 0.0)
+            let after = seen_at(scene, net, t + e, 0.0)
+            for j in 0..a.dots.len() {
+                let found = (before.dots[j].x - 2.0 * a.dots[j].x + after.dots[j].x) / (e * e)
+                assert (found - a.dots[j].ddx).abs() < 0.01 * (1000.0 + found.abs())
+            }
+            for step in 1u64..5 {
+                let later = step.to_f64() * 0.0005
+                let b = seen_at(scene, net, t + later, 0.0)
+                for j in 0..a.dots.len() {
+                    assert length(b.dots[j].x - a.dots[j].x, b.dots[j].y - a.dots[j].y) <= a.near[j / 4]
+                    assert length(b.dots[j].ddx - a.dots[j].ddx, b.dots[j].ddy - a.dots[j].ddy) <= a.rough[j / 4] * later
+                }
+            }
+        }
+    }
+}
+
+test "the proof holds for the answer, and notices each curve that is bent" {
+    let s = read("$HEAD$MIXED$FEEL")?
+    for scene in [s.clone(), s.back()] {
+        let a = provide { std.tasks.PoolTasks } { scene.solve(s.feels[0])? }
+        let net = scene.net(s.feels[0])?
+        let r = scene.real(net, scene.seen())?
+        assert provide { std.tasks.PoolTasks } { scene.proof(scene.seen(), r, a.curves) } <= 1.0
+        for k in 0..a.curves.len() {
+            let bent = a.curves.clone()
+            let i = bent[k].len() / 3
+            let p = bent[k][i]
+            bent[k][i] = spring.Point { at: p.at, height: p.height + 3000 }
+            assert provide { std.tasks.PoolTasks } { scene.proof(scene.seen(), r, bent) } > 1.0
+        }
+    }
+    // The way back has another shape on the screen: its proof can't be had from the way there.
+    let there = s.real(s.net(s.feels[0])?, s.seen())?
+    let back = s.back().real(s.net(s.feels[0])?, s.seen())?
+    assert (there.look.dots[4000].x - back.look.dots[4000].x).abs() > 1.0
+}
+
+test "the proof also covers what happens between two moments and after the end" {
+    let s = read("$HEAD$MIXED$FEEL")?
+    s.within = 100_000.0
+    let net = s.net(s.feels[0])?
+    let seen = s.seen()
+    // Once with few moments and once stopped far too early. The curves are right at every moment, so
+    // all that is left are these two parts of the proof. They are generous when the moments are few.
+    for (ms, parts) in [(1200u64, 800u64), (500, 1000)] {
+        let r = s.sampled(net, seen, ms, parts)
+        let curves: Vec<Vec<spring.Point>> = []
+        for i in 0..4u64 {
+            let c = [spring.Point { at, height: ((1.0 - r.left[at * 4 + i].now.v) * spring.UNIT).round().to_i64() } for at in 0..parts + 1]
+            c[parts] = spring.Point { at: parts, height: 100_000 }
+            curves.push(move c)
+        }
+        let promise = provide { std.tasks.PoolTasks } { s.proof(seen, r, curves) }
+        let worst = 0.0f64
+        for fine in 0..parts * 4 * 2 {
+            let at = fine / 4
+            let part = (fine % 4).to_f64() / 4.0
+            let left = s.nothing_left()
+            if at < parts {
+                for i in 0..4u64 {
+                    let p = curves[i][at].height.to_f64() / spring.UNIT
+                    let q = curves[i][at + 1].height.to_f64() / spring.UNIT
+                    left[i].now = still(1.0 - p - (q - p) * part)
+                }
+            }
+            let shown = Look { dots: [], near: [], rough: [] }
+            s.look(seen, left, 0.0, mut shown)
+            let real = seen_at(s, net, r.pause() * (at.to_f64() + part), 0.0)
+            for j in 0..real.dots.len() { worst = std.f64.max(worst, length(shown.dots[j].x - real.dots[j].x, shown.dots[j].y - real.dots[j].y)) }
+        }
+        assert worst > 0.02
+        assert worst <= promise
+        assert promise < worst * 100.0
+    }
+}
+
+test "the limits hold for parts that all go at a constant speed, as in the style sheet" {
+    // One turn alone has nothing beside it that could cover for a limit that is too low.
+    let turn = "scene .s { size: 9px 9px; open: .on; }\npart .x { size: 90px 40px; origin: 0px 0px; closed: rotate(300deg); open: rotate(0deg); }\n$FEEL"
+    // Close to the eye, a tilt is mostly depth, and a way inwards under a tilt mostly goes across.
+    let near = "scene .s { size: 9px 9px; perspective: 260px; open: .on; }\npart .x { size: 90px 90px; origin: 0px 0px;"
+    let tilt = "$near closed: rotateX(200deg); open: rotateX(20deg); }\n$FEEL"
+    let slide = "$near closed: rotateY(88deg) translateZ(0px); open: rotateY(88deg) translateZ(90px); }\n$FEEL"
+    for scene in [read(turn)?, read(tilt)?, read(slide)?, read("$HEAD$DEPTH$FEEL")?, read("$HEAD$DEPTH$FEEL")?.back(), read("$HEAD$MIXED$FEEL")?, read("$HEAD$MIXED$FEEL")?.back()] {
+        let seen = scene.seen()
+        for k in 0u64..30 {
+            let looks: Vec<Look> = []
+            for later in [0.0f64, 0.001] {
+                let left = scene.nothing_left()
+                for i in 0..scene.parts.len() {
+                    // 5 to 14 times the whole way in a second, some forth and some back.
+                    let d = if i % 2 == 0 { 5.0 + 3.0 * i.to_f64() } else { -5.0 - 3.0 * i.to_f64() }
+                    let v = k.to_f64() / 30.0 + d * later
+                    left[i] = Left { now: Moving { v, d, dd: 0.0 }, most: Most { a: v.abs() + d.abs() * 0.001, b: d.abs(), c: 0.0, d: 0.0 } }
+                }
+                let out = Look { dots: [], near: [], rough: [] }
+                scene.look(seen, left, 0.001, mut out)
+                looks.push(move out)
+            }
+            for j in 0..looks[0].dots.len() {
+                let a = looks[0].dots[j]
+                let b = looks[1].dots[j]
+                assert length(b.x - a.x, b.y - a.y) <= looks[0].near[j / 4]
+                assert length(b.ddx - a.ddx, b.ddy - a.ddy) <= looks[0].rough[j / 4] * 0.001
+            }
+        }
+    }
+}
+
+test "a spring that is stopped as it swings through the goal is not at rest" {
+    let s = read("scene .s { size: 9px 9px; open: .on; within: 100000px; }\npart .x { size: 9px 9px; closed: translateX(100px); open: translateX(0px); }\nopens { pull: 400; drag: 2; }")?
+    let net = s.net(s.feels[0])?
+    let r = s.sampled(net, s.seen(), 81, 2000)
+    // At the goal, but fast: it goes on for almost the whole way.
+    assert r.left[2000].now.v.abs() < 0.03
+    let curve = [spring.Point { at, height: ((1.0 - r.left[at].now.v) * spring.UNIT).round().to_i64() } for at in 0..2001u64]
+    curve[2000] = spring.Point { at: 2000, height: 100_000 }
+    let later = apply(net.step(0.16), net.begin())[0].abs() * 100.0
+    assert later > 80.0
+    let promise = provide { std.tasks.PoolTasks } { s.proof(s.seen(), r, [curve]) }
+    assert promise >= later && promise < 100.0
+}
+
+test "the same motion in another time needs no curves of its own" {
+    let s = read("$HEAD$MIXED${FEEL}opens .fast, .faster { like: :root; time: 300ms; }\ncloses { pull: 9; drag: 9; }\ncloses .slow { time: 2000ms; like: :root; }")?
+    assert s.feels.len() == 2 && s.feels[0].paces.len() == 1 && s.feels[1].paces[0].ms == 2000
+    let css = Answer { ms: 700, parts: 1, curves: [], pixels: 0.5 }.css(Scene { parts: [], ..s.clone() }, s.feels[0])
+    assert css.starts_with(":root, .fast, .faster { /* 0 points")
+    assert css.ends_with("--open-time: 700ms;\n}\n.fast, .faster { --open-time: 300ms; }\n")
+    // f times as fast: springs f^2 as strong, f times the drag, and stiff / f give the same places.
+    let f = 2.5f64
+    let slow = s.feels[0].clone()
+    let fast = Feel { pull: slow.pull * f * f, link: slow.link * f * f, drag: slow.drag * f, stiff: slow.stiff / f, ..slow.clone() }
+    let a = s.net(slow)?
+    let b = s.net(fast)?
+    for k in 1u64..20 {
+        let t = k.to_f64() * 0.02
+        let x = apply(a.step(t), a.begin())
+        let y = apply(b.step(t / f), b.begin())
+        for i in 0..a.n { assert (x[i] - y[i]).abs() < 1.0e-9 }
+    }
+    assert why("$HEAD$MIXED${FEEL}opens .a { like: .b; time: 3ms; }") == "7: there is no opens block `.b` before this one"
+    assert why("$HEAD$MIXED${FEEL}closes .a { like: :root; time: 3ms; }") == "7: there is no closes block `:root` before this one"
+    assert why("$HEAD$MIXED${FEEL}opens .a { like: :root; }") == "7: `like` needs a `time`"
+    assert why("$HEAD$MIXED${FEEL}opens .a { like: :root; time: 3ms; drag: 4; }") == "7: with `like` there can only be a `time`"
+}
+
+test "the proof in stretches gives the same number as in one piece, also for a spike where two meet" {
+    let s = read("$HEAD$MIXED$FEEL")?
+    s.within = 100_000.0
+    let seen = s.seen()
+    let r = s.sampled(s.net(s.feels[0])?, seen, 1000, 2000)
+    for spike in [50u64, 100, 350, 351, 1950] {
+        let curves: Vec<Vec<spring.Point>> = []
+        for i in 0..4u64 {
+            let c = [spring.Point { at, height: ((1.0 - r.left[at * 4 + i].now.v) * spring.UNIT).round().to_i64() } for at in 0..2001u64]
+            c[spike] = spring.Point { at: spike, height: c[spike].height + 20_000 }
+            curves.push(move c)
+        }
+        let whole = std.f64.max(r.last, largest(s.stretch(seen, r, curves, 0, 2000)))
+        assert whole > r.last
+        let split = provide { std.tasks.PoolTasks } { s.proof(seen, r, curves) }
+        assert split == whole
+    }
+}
+
+test "only what holds something deep keeps its depth" {
+    let s = read("${HEAD}part .a { size: 9px 9px; closed: translateZ(0px); open: translateZ(-99px); }\npart .b { in: .a; size: 9px 9px; closed: rotate(9deg); open: rotate(0deg); }\npart .c { size: 9px 9px; transform: scale(2); }\npart .d { in: .c; size: 9px 9px; transform: none; }\npart .e { in: .d; size: 9px 9px; transform: rotateX(9deg); }\n$FEEL")?
+    assert [s.deep(i) for i in 0..5u64] == [false, false, true, true, false]
+}
+
+test "the proof tells which part is off" {
+    let s = read("$HEAD$MIXED$FEEL")?
+    let a = provide { std.tasks.PoolTasks } { s.solve(s.feels[0])? }
+    let r = s.sampled(s.net(s.feels[0])?, s.seen(), a.ms, a.parts)
+    let good = provide { std.tasks.PoolTasks } { s.proofs(s.seen(), r, a.curves) }
+    let bent = a.curves.clone()
+    let p = bent[2][bent[2].len() / 3]
+    bent[2][bent[2].len() / 3] = spring.Point { at: p.at, height: p.height + 5000 }
+    let bad = provide { std.tasks.PoolTasks } { s.proofs(s.seen(), r, bent) }
+    // .a has no size, so these are .b, .c and .d.
+    assert good.len() == 3 && bad[0] == good[0] && bad[2] == good[2]
+    assert bad[1] > 1.0 && good[1] <= 1.0
+}
+
+test "points only stand at the allowed places, and the curve still keeps to all of them" {
+    let real: Vec<f64> = [std.f64.sqrt(i.to_f64() / 400.0) for i in 0..401u64]
+    let height: Vec<i64> = [(x * spring.UNIT).round().to_i64() for x in real]
+    for points in [spring.fewest(real, height, 0.05, 8)?, spring.beside(real, 0.05, 8, 1.0)?, spring.beside(real, 0.05, 8, 100.0)?] { held(points, real) }
+    assert spring.beside(real, 0.02, 1, 1.0)?.len() < spring.fewest(real, height, 0.02, 1)?.len()
+}
+
+fn held(points: [spring.Point], real: [f64]) {
+    assert points.len() > 2 && points[0].height == 0 && points[points.len() - 1].height == 100_000
+    for i in 1..points.len() {
+        let p = points[i - 1]
+        let q = points[i]
+        assert q.at % 8 == 0
+        for at in p.at..q.at + 1 {
+            let line = (p.height.to_f64() + (q.height - p.height).to_f64() * (at - p.at).to_f64() / (q.at - p.at).to_f64()) / spring.UNIT
+            assert (line - real[at]).abs() <= 0.05 + 1.0e-12
+        }
+    }
+}
+
+test "a size that turns freely goes by factors, on a curve of its own around which the rest moves" {
+    let s = read("$FREE$DEPTH$FEEL")?
+    // .b moves and grows, so it became .b-way with .b in it. The spring stays with .b.
+    assert s.parts.len() == 5 && s.parts[1].name == "b-way" && s.parts[2].name == "b" && s.parts[2].by_factors
+    assert s.parts[2].inside is .Some(k) && k == 1 && s.parts[1].mix[0].of == s.parts[2].mix[0].of && s.springs.len() == 4
+    assert s.parts[3].inside is .Some(k) && k == 2
+    // From 0.3 to 1: with half the way left it is the root of 0.3, and it can swing past both ends.
+    for (left, size) in [(1.0f64, 0.3f64), (0.5, 0.5477225575051661), (0.0, 1.0), (-1.0, 3.3333333333333335)] {
+        let plain = s.parts[2].sized(Left { now: still(left), most: NONE }, 0.0).now.v
+        assert (1.0 + (0.3 - 1.0) * plain - size).abs() < 1.0e-12
+    }
+    // Its limits, for a spring that goes at a constant speed: only the factors bend the way.
+    for d in [-9.0f64, 4.0, 30.0] {
+        let h = 0.002f64
+        let a = s.parts[2].sized(steady(d, 0.0, h), h)
+        for k in 1u64..5 {
+            let t = h * k.to_f64() / 4.0
+            let b = s.parts[2].sized(steady(d, t, 0.0), 0.0)
+            assert (b.now.v - a.now.v).abs() <= a.most.b * t
+            assert (b.now.d - a.now.d).abs() <= a.most.c * t && (b.now.dd - a.now.dd).abs() <= a.most.d * t
+        }
+    }
+    // Three layers under way at once multiply to what one spring would do.
+    let turns = s.parts[2].turns()
+    assert turns.len() == 3 && turns[0].off == "scale(0.3) " && turns[0].on == "scale(1) " && turns[1].on == "scale(0.3) " && turns[2].on == "scale(3.333333) "
+}
+
+fn steady(d: f64, t: f64, ahead: f64) -> Left { Left { now: Moving { v: 0.6 + d * t, d, dd: 0.0 }, most: Most { a: (0.6 + d * t).abs() + ahead * d.abs(), b: d.abs(), c: 0.0, d: 0.0 } } }
+
+test "a part that stays where it is passes the pull on" {
+    let s = read("${HEAD}part .a { size: 9px 9px; closed: rotate(1deg); open: rotate(0deg); }\npart .b { size: 9px 9px; closed: rotate(5deg); open: rotate(5deg); follows: .a; }\npart .c { size: 9px 9px; closed: rotate(1deg); open: rotate(9deg); follows: .b; }\n$FEEL")?
+    assert s.springs == [0, 1, 2] && s.ties == [(1, 0), (2, 1)] && s.parts[1].mix.is_empty()
+}
+
+test "depth is kept wherever something turns in it, with or without an eye" {
+    let s = read("scene .s { size: 9px 9px; open: .on; }\npart .a { size: 9px 9px; closed: rotateY(0deg); open: rotateY(60deg); }\npart .b { in: .a; size: 9px 9px; closed: rotateY(0deg); open: rotateY(-60deg); }\n$FEEL")?
+    assert s.rules().contains(".a { position: absolute; left: 0px; top: 0px; width: 9px; height: 9px; transform-origin: 4.5px 4.5px; transform: rotateY(0deg); transform-style: preserve-3d;")
+}
+
+test "a size that turns freely is held to more, for itself and for all in it" {
+    let s = read("$FREE$DEPTH$FEEL")?
+    // .b goes from 0.3 to 1, and .c is in it.
+    let strict = s.strict(s.seen())
+    assert strict.len() == 5 && strict[0] == 1.0 && strict[1] == 1.0 && (strict[2] - 1.0 / 0.3).abs() < 1.0e-12 && strict[3] == strict[2] && strict[4] == 1.0
+}

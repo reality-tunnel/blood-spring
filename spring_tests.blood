@@ -1,0 +1,94 @@
+namespace spring
+
+/// The motion by many tiny steps of the plain equation (Runge-Kutta), without any matrix.
+fn walked(s: Spring, t: f64) -> f64 {
+    let n: u64 = 20_000
+    let h = t / n.to_f64()
+    let y = -1.0f64
+    let v = s.speed
+    for _ in 0..n {
+        let a1 = -s.stiffness * y - s.damping * v
+        let v2 = v + h / 2.0 * a1
+        let a2 = -s.stiffness * (y + h / 2.0 * v) - s.damping * v2
+        let v3 = v + h / 2.0 * a2
+        let a3 = -s.stiffness * (y + h / 2.0 * v2) - s.damping * v3
+        let v4 = v + h * a3
+        let a4 = -s.stiffness * (y + h * v3) - s.damping * v4
+        y += h / 6.0 * (v + 2.0 * v2 + 2.0 * v3 + v4)
+        v += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4)
+    }
+    1.0 + y
+}
+
+fn kinds() -> Vec<Spring> {
+    [
+        Spring { stiffness: 225.0, damping: 15.0 }, Spring { stiffness: 180.0, damping: 6.0 },
+        Spring { stiffness: 100.0, damping: 20.0 }, Spring { stiffness: 170.0, damping: 26.0 }, Spring { stiffness: 100.0, damping: 60.0 },
+        Spring { stiffness: 225.0, damping: 20.0, speed: 12.0 }, Spring { stiffness: 225.0, damping: 20.0, speed: -5.0 },
+    ]
+}
+
+test "the matrix follows the equation, bouncing, critical and creeping" {
+    for s in kinds() {
+        for t in [0.01f64, 0.1, 0.37, 1.0] {
+            assert (1.0 + s.step(t).apply(s.begin()).y - walked(s, t)).abs() < 1.0e-9
+        }
+    }
+}
+
+test "every curve keeps its promise, also between the moments it was made from" {
+    for s in kinds() {
+        for error in [0.0005f64, 0.0017, 0.01, 0.05] {
+            let c = s.curve(error)?
+            assert c.error <= error
+            let i: u64 = 1
+            for k in 0u64..7001 {
+                let at = k.to_f64() / 7000.0 * c.parts.to_f64()
+                while c.points[i].at.to_f64() < at { i += 1 }
+                let p = c.points[i - 1]
+                let q = c.points[i]
+                let line = (p.height.to_f64() + (q.height - p.height).to_f64() * (at - p.at.to_f64()) / (q.at - p.at).to_f64()) / UNIT
+                let real = 1.0 + s.step(at / c.parts.to_f64() * c.ms.to_f64() / 1000.0).apply(s.begin()).y
+                assert (line - real).abs() <= c.error
+            }
+        }
+    }
+}
+
+test "the proof notices a wrong curve" {
+    let s = Spring { stiffness: 225.0, damping: 15.0 }
+    let c = s.curve(0.0017)?
+    let bent = Curve { ms: c.ms, parts: c.parts, points: c.points.clone(), error: 0.0 }
+    bent.points[5].height += 400
+    assert s.distance_to(bent) > 0.0017
+    let _ = bent.points.remove(9)?
+    assert s.distance_to(bent) > 0.0017
+    // A little too short: the end is not settled yet.
+    let short = Curve { ms: c.ms - 5, parts: c.parts, points: c.points.clone(), error: 0.0 }
+    assert s.distance_to(short) > 0.0017
+}
+
+test "what can't be done is refused" {
+    for s in [Spring { stiffness: 0.0, damping: 5.0 }, Spring { stiffness: 100.0, damping: 0.0 }, Spring { stiffness: 100.0, damping: 0.1 }, Spring { stiffness: std.f64.NAN, damping: 5.0 }] {
+        assert (try s.curve(0.01)) is .Err(_)
+    }
+    assert (try Spring { stiffness: 100.0, damping: 10.0 }.curve(0.00001)) is .Err(_)
+}
+
+test "numbers as CSS writes them" {
+    assert decimal(1234, 4) == "0.1234" && decimal(-50, 4) == "-0.005" && decimal(10_000, 4) == "1" && decimal(10_520, 4) == "1.052" && decimal(0, 4) == "0" && decimal(150, 2) == "1.5"
+}
+
+test "a spring so lazy that its numbers would burst still creeps to its goal" {
+    for damping in [200.0f64, 1500.0, 5000.0, 1.0e7] {
+        let s = Spring { stiffness: 100.0, damping }
+        for t in [0.0f64, 0.001, 0.3, 7.0, 1000.0] {
+            // Strongly damped, it creeps along with stiffness / damping as its rate.
+            let found = s.step(t).a
+            assert (found - std.f64.exp(-100.0 / damping * t)).abs() < 2.0 * 100.0 / damping / damping * (1.0 + t)  + 1.0e-12
+        }
+    }
+    let refused = false
+    let _ = Spring { stiffness: 100.0, damping: 1500.0 }.curve(0.01) catch { TooHard { .. } => { refused = true; return } }
+    assert refused
+}

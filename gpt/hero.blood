@@ -1,0 +1,65 @@
+/// The picture on top of the README: the same mind, thinking inside an image. An image is painted as a
+/// whole for each frame, so its heart is made of lines and not of 578 strips.
+namespace hero
+
+const DREAMS: u64 = 10
+const PACE: u64 = 5
+
+pub fn main() -> u8 { provide { std.sys.Host } { show() } }
+
+fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    try {
+        let args = std.os.args()
+        std.sys.Stdio.write_out(draw(dream.remember(std.sys.Fs.read_text(if args.len() > 0 { args[0] } else { "gpt/dream.txt" })?)?)?)?
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("usage: hero gpt/dream.txt > assets/demo.svg"); 1 } }
+}
+
+fn draw(m: dream.Mind) -> str fails { page.Broken } {
+    let end = m.letters.len()
+    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "" }
+    b.think()
+    page.image("A beating heart made of numbers. Under it, a GPT writes functions in Blood, letter by letter.", 960, 440, heart(m)) { p =>
+        p.css(m.alphabet())
+        p.css(b.names)
+        p.css(b.css)
+        p.css(LOOK)
+        p.css(".dream{--go:1;--warm:.6;${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }};animation:seed ${DREAMS * PACE}s infinite}")
+        p.css("@keyframes seed{${page.join(DREAMS, "") { k => "${gpt.moment((k * PACE).to_f64(), (DREAMS * PACE).to_f64())}{--seed:${k * 3 + 1};animation-timing-function:step-end}" }}to{--seed:1}}")
+        p.css("b::before{animation:say ${PACE}s calc(var(--at)*45ms) infinite both}")
+        p.tag("p.dream") { p =>
+            p.put("em", "fn ")
+            for t in 0..m.shape.places { p.html("<i class=\"p$t\"><b>") }
+            for _ in 0..m.shape.places { p.html("</b></i>") }
+        }
+    }?
+}
+
+/// A heart of lines, each with as many of the numbers as fit.
+fn heart(m: dream.Mind) -> str {
+    let out = "<rect width=\"960\" height=\"440\" rx=\"14\" fill=\"#16060a\"/><g class=\"beat\">"
+    let next: u64 = 0
+    for i in 0..30u64 {
+        for (x, r) in dream.heart((i.to_f64() + 0.5) / 30.0) {
+            let text = ""
+            while (text.len() + 5).to_f64() * 3.62 < r * 1.44 { text.push("${gpt.printed(m.p[next])} "); next += 1 }
+            out.push("<rect x=\"${page.tenth((x - r) * 0.72)}\" y=\"${i * 10}\" width=\"${page.tenth(r * 1.44)}\" height=\"9.4\" fill=\"hsl(355 88% ${20 + (i * 7) % 15}%)\"/><text x=\"${page.tenth(x * 0.72)}\" y=\"${i * 10 + 7}\">${text.trim()}</text>")
+        }
+    }
+    out.push("</g>")
+    out
+}
+
+const LOOK: str = "
+.beat { transform-origin: 480px 170px; animation: beat 1.2s infinite }
+.beat > * { transform: translate(480px, 34px) }
+@keyframes beat { 0%, 62%, to { transform: scale(1); animation-timing-function: ease-in } 9% { transform: scale(1.075, 1.06); animation-timing-function: ease-out } 24% { transform: scale(.99); animation-timing-function: ease-in } 33% { transform: scale(1.045, 1.035); animation-timing-function: ease-out } }
+.beat text { fill: #ff9c8a; font: 6px ui-monospace, Menlo, Consolas, monospace; text-anchor: middle }
+.page { padding-top: 352px; color: #f3e9d8 }
+.dream { margin: 0; text-align: center; font: 30px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre }
+.dream em { font-style: normal; color: #ff6a55 }
+i, b { font: inherit }
+b { counter-reset: sign var(--sign); color: color-mix(in srgb, #ff6a55, #f3e9d8 calc(100% * var(--sure))) }
+b::before { content: counter(sign, letters) }
+@keyframes say { 0%, 6% { visibility: hidden } 7%, 62% { visibility: visible } 65%, to { visibility: hidden } }
+"

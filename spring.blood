@@ -1,0 +1,219 @@
+/// Springs as CSS `linear()` curves that are never further from the real motion than promised.
+///
+/// The gap `y` to the goal and its speed `v` follow a linear system, y'' = -stiffness y - damping y'
+/// (mass 1), so one 2x2 matrix takes the spring exactly from one moment to the next.
+namespace spring
+
+/// A spring that goes from 0 to 1. `speed` is how fast it moves already at the start, in distances
+/// per second.
+@derive(Copy)
+pub struct Spring { pub stiffness: f64, pub damping: f64, pub speed: f64 = 0.0 }
+
+/// How far from the goal, and how fast.
+@derive(Copy)
+struct Motion { y: f64, v: f64 }
+
+@derive(Copy)
+struct Step { a: f64, b: f64, c: f64, d: f64 }
+
+/// The transition matrix for `t` seconds, exp(A t). With half the damping taken out as a factor,
+/// what is left is a rotation (it bounces), a shear (critical) or a stretch (it creeps).
+fn Spring.step(s: Spring, t: f64) -> Step {
+    let half = s.damping / 2.0
+    let rest = s.stiffness - half * half
+    let root = std.f64.sqrt(rest.abs())
+    let fade = std.f64.exp(-half * t)
+    // Both with the fading taken in. A strongly damped spring would grow beyond all numbers and fade to
+    // nothing at the same time, and together that is no number at all.
+    let (c, k): (f64, f64) = if root * t < 1.0e-6 { (fade, fade * t) }
+        else if rest > 0.0 { let (sin, cos) = std.f64.sin_cos(root * t); (fade * cos, fade * sin / root) }
+        else {
+            // half - root, without losing it between two large numbers.
+            let slow = std.f64.exp(-s.stiffness / (half + root) * t) / 2.0
+            let quick = std.f64.exp(-(half + root) * t) / 2.0
+            (slow + quick, (slow - quick) / root)
+        }
+    Step { a: c + half * k, b: k, c: -s.stiffness * k, d: c - half * k }
+}
+
+fn Step.apply(m: Step, x: Motion) -> Motion { Motion { y: m.a * x.y + m.b * x.v, v: m.c * x.y + m.d * x.v } }
+
+fn Spring.begin(s: Spring) -> Motion { Motion { y: -1.0, v: s.speed } }
+
+/// v^2 + stiffness y^2. Friction only takes from it, so it bounds everything that comes later.
+fn Spring.energy(s: Spring, x: Motion) -> f64 { x.v * x.v + s.stiffness * x.y * x.y }
+
+/// No later gap is larger than this.
+fn Spring.reach(s: Spring, x: Motion) -> f64 { std.f64.sqrt(s.energy(x) / s.stiffness) }
+
+/// No later |y''| is larger than this: |stiffness y| + |damping v|, each at its largest.
+fn Spring.bend(s: Spring) -> f64 {
+    let e = std.f64.sqrt(s.energy(s.begin()))
+    (std.f64.sqrt(s.stiffness) + s.damping) * e
+}
+
+/// Heights are printed with five decimals.
+const UNIT: f64 = 100_000.0
+
+/// A point of the curve, as printed: `at` parts of `Curve.parts`, and the height in 1/100,000.
+@derive(Copy, Eq)
+pub struct Point { pub at: u64, pub height: i64 }
+
+/// `error` is proven, as a part of the distance.
+pub struct Curve { pub ms: u64, pub parts: u64, pub points: Vec<Point>, pub error: f64 }
+
+pub struct TooHard { pub why: str }
+
+const LONGEST: u64 = 10_000
+
+/// The curve with the fewest points that stays within `error` (a part of the distance) of the
+/// spring at every moment, and after the end.
+pub fn Spring.curve(s: Spring, error: f64) -> Curve fails { TooHard } {
+    if !(s.stiffness > 0.0) || !(s.damping > 0.0) || !std.f64.is_finite(s.stiffness + s.damping + s.speed) { fail TooHard { why: "stiffness and damping have to be above 0" } }
+    if !(error >= 0.0002) || error > 0.5 { fail TooHard { why: "the error has to be between 0.0002 and 0.5 of the distance" } }
+    // A sixteenth is kept for what happens between two samples.
+    let ms: u64 = 1
+    while s.reach(s.step(ms.to_f64() / 1000.0).apply(s.begin())) > error * 15.0 / 16.0 {
+        ms += 1
+        if ms > LONGEST { fail TooHard { why: "it takes more than 10 seconds to settle" } }
+    }
+    let time = ms.to_f64() / 1000.0
+    // Between two moments h apart, a motion bends away from its chord by h^2 / 8 |y''| at most.
+    let parts: u64 = 0
+    let between = 0.0f64
+    for p in [100u64, 200, 500, 1000, 2000, 5000, 10_000] {
+        let h = time / p.to_f64()
+        between = h * h / 8.0 * s.bend()
+        if between <= error / 16.0 { parts = p; break }
+    }
+    if parts == 0 { fail TooHard { why: "it is too stiff for so small an error" } }
+    let real = s.sample(time, parts)
+    real[parts] = 1.0
+    // A little is kept for the rounding of the heights.
+    let points = beside(real, error - between - 1.0 / UNIT, 1, 1.0)?
+    let c = Curve { ms, parts, points, error: 0.0 }
+    c.error = s.distance_to(c)
+    if !(c.error <= error) { fail TooHard { why: "no curve is that close" } }
+    c
+}
+
+/// Where the spring is at each of `parts` + 1 moments.
+fn Spring.sample(s: Spring, time: f64, parts: u64) -> Vec<f64> {
+    let m = s.step(time / parts.to_f64())
+    let x = s.begin()
+    let out: Vec<f64> = []
+    for _ in 0..parts + 1 {
+        out.push(1.0 + x.y)
+        x = m.apply(x)
+    }
+    out
+}
+
+/// The shortest way from the first to the last point by chords that pass every point between them
+/// within `room`. From each point only a cone of slopes is left, and it closes as we go on. The curve
+/// can only have a point at every `apart`th place, but it is held to all of them.
+fn fewest(real: [f64], height: [i64], room: f64, apart: u64) -> Vec<Point> fails { TooHard } {
+    let n = real.len()
+    let far = n + 1
+    let hops: Vec<u64> = Vec.filled(n, far)
+    let from: Vec<u64> = Vec.filled(n, 0)
+    hops[0] = 0
+    for i in 0..n {
+        // From here it can't get to the end in fewer hops than some way already does.
+        if hops[i] == far || hops[i] + 1 >= hops[n - 1] { continue }
+        let y = height[i].to_f64() / UNIT
+        let low = -std.f64.INFINITY
+        let high = std.f64.INFINITY
+        for j in i + 1..n {
+            let run = (j - i).to_f64()
+            let h = height[j].to_f64() / UNIT
+            let slope = (h - y) / run
+            if j % apart == 0 && slope >= low && slope <= high && (h - real[j]).abs() <= room && hops[i] + 1 < hops[j] {
+                hops[j] = hops[i] + 1
+                from[j] = i
+            }
+            low = std.f64.max(low, (real[j] - room - y) / run)
+            high = std.f64.min(high, (real[j] + room - y) / run)
+            if low > high { break }
+        }
+    }
+    if hops[n - 1] == far { fail TooHard { why: "no curve is that close" } }
+    let points: Vec<Point> = [Point { at: n - 1, height: height[n - 1] }]
+    let at = n - 1
+    while at > 0 {
+        at = from[at]
+        points.push(Point { at, height: height[at] })
+    }
+    points.reverse()
+    points
+}
+
+/// The heights a point may have: on the curve, or beside it by half or nearly all of the room.
+const SIDES: u64 = 5
+
+/// Like `fewest`, but the points may lie beside the curve. Around a bend a line can then be off by
+/// `room` at its ends and in its middle, on different sides, so it gets further: about a quarter fewer
+/// points. `grain` is the step of the heights, in 1/100,000. The first and the last point stay exact.
+fn beside(real: [f64], room: f64, apart: u64, grain: f64) -> Vec<Point> fails { TooHard } {
+    let n = real.len()
+    let far = n + 1
+    let hops: Vec<u64> = Vec.filled(n * SIDES, far)
+    let from: Vec<u64> = Vec.filled(n * SIDES, 0)
+    let height: Vec<f64> = Vec.filled(n * SIDES, 0.0)
+    for i in 0..n {
+        for k in 0..SIDES {
+            let h = (((real[i] + (k.to_f64() - 2.0) * 0.48 * room) * UNIT / grain).round() * grain) / UNIT
+            height[i * SIDES + k] = if i == 0 { 0.0 } else if i == n - 1 { 1.0 } else { h }
+        }
+    }
+    hops[0] = 0
+    let end = (n - 1) * SIDES
+    for s in 0..end {
+        if hops[s] == far || hops[s] + 1 >= hops[end] { continue }
+        let i = s / SIDES
+        let y = height[s]
+        let low = -std.f64.INFINITY
+        let high = std.f64.INFINITY
+        for j in i + 1..n {
+            let run = (j - i).to_f64()
+            if j % apart == 0 {
+                for t in j * SIDES..j * SIDES + SIDES {
+                    if hops[s] + 1 >= hops[t] { continue }
+                    let slope = (height[t] - y) / run
+                    if slope >= low && slope <= high && (height[t] - real[j]).abs() <= room { hops[t] = hops[s] + 1; from[t] = s }
+                }
+            }
+            low = std.f64.max(low, (real[j] - room - y) / run)
+            high = std.f64.min(high, (real[j] + room - y) / run)
+            if low > high { break }
+        }
+    }
+    if hops[end] == far { fail TooHard { why: "no curve is that close" } }
+    let points: Vec<Point> = [Point { at: n - 1, height: 100_000 }]
+    let s = end
+    while s > 0 {
+        s = from[s]
+        points.push(Point { at: s / SIDES, height: (height[s] * UNIT).round().to_i64() })
+    }
+    points.reverse()
+    points
+}
+
+/// The proof, from the printed numbers alone: no moment, also none after the end, is further from
+/// the spring than this. It asks the matrix for each moment anew and shares no code with the search.
+pub fn Spring.distance_to(s: Spring, c: Curve) -> f64 {
+    let time = c.ms.to_f64() / 1000.0
+    let h = time / c.parts.to_f64()
+    let worst = 0.0f64
+    for i in 1..c.points.len() {
+        let p = c.points[i - 1]
+        let q = c.points[i]
+        for at in p.at..q.at + 1 {
+            let along = (at - p.at).to_f64() / (q.at - p.at).to_f64()
+            let line = (p.height.to_f64() + (q.height - p.height).to_f64() * along) / UNIT
+            let real = 1.0 + s.step(h * at.to_f64()).apply(s.begin()).y
+            worst = std.f64.max(worst, (line - real).abs())
+        }
+    }
+    std.f64.max(worst + h * h / 8.0 * s.bend(), s.reach(s.step(time).apply(s.begin())))
+}

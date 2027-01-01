@@ -1,0 +1,127 @@
+/// Springs tied to one another. `u` says how much of its way each spring still has before it, 1 at
+/// the start and 0 at the goal, and `v` how fast that changes: u'' = -K u - (drag + stiff K) u'.
+namespace scene
+
+/// `ties` has what isn't 0 in the matrix K, row by row, and row `i` starts at `rows[i]`. `inverse` is
+/// all of K's inverse, `top` is at least its largest eigenvalue, `lengths` has the length of each row.
+struct Net { n: u64, rows: Vec<u64>, ties: Vec<Mix>, lengths: Vec<f64>, inverse: Vec<f64>, drag: f64, stiff: f64, top: f64 }
+
+fn Scene.net(s: Scene, f: Feel) -> Net fails { spring.TooHard } {
+    let n = s.springs.len()
+    let k: Vec<f64> = Vec.filled(n * n, 0.0)
+    let led: Vec<bool> = Vec.filled(n, false)
+    for (a, b) in s.ties {
+        led[a] = true
+        k[a * n + a] += f.link
+        k[b * n + b] += f.link
+        k[a * n + b] -= f.link
+        k[b * n + a] -= f.link
+    }
+    for i in 0..n { if !led[i] { k[i * n + i] += f.pull } }
+    let top = 0.0f64
+    let rows: Vec<u64> = [0]
+    let ties: Vec<Mix> = []
+    let lengths: Vec<f64> = []
+    for i in 0..n {
+        let sum = 0.0f64
+        let squares = 0.0f64
+        for j in 0..n {
+            let x = k[i * n + j]
+            sum += x.abs()
+            squares += x * x
+            if x != 0.0 { ties.push(Mix { of: j, share: x }) }
+        }
+        rows.push(ties.len())
+        lengths.push(std.f64.sqrt(squares))
+        top = std.f64.max(top, sum)
+    }
+    let .Some(inverse) = inverted(k, n) else { fail spring.TooHard { why: "some parts only follow one another, and nothing pulls them" } }
+    Net { n, rows, ties, lengths, inverse, drag: f.drag, stiff: f.stiff, top }
+}
+
+/// Gauss-Jordan without swaps, which is safe for a matrix like this. None if one isn't tied down.
+fn inverted(k: [f64], n: u64) -> Option<Vec<f64>> {
+    let a = k.to_vec()
+    let out: Vec<f64> = Vec.filled(n * n, 0.0)
+    for i in 0..n { out[i * n + i] = 1.0 }
+    for c in 0..n {
+        let pivot = a[c * n + c]
+        if !(pivot > k[c * n + c] * 1.0e-9) { return .None }
+        for j in 0..n { a[c * n + j] /= pivot; out[c * n + j] /= pivot }
+        for i in 0..n {
+            let by = a[i * n + c]
+            if i == c || by == 0.0 { continue }
+            for j in 0..n { a[i * n + j] -= by * a[c * n + j]; out[i * n + j] -= by * out[c * n + j] }
+        }
+    }
+    .Some(out)
+}
+
+/// Row `i` of K, applied to the `n` values that start at `x[from]`.
+fn Net.pull(s: Net, x: [f64], from: u64, i: u64) -> f64 {
+    let sum = 0.0f64
+    for t in s.ties[s.rows[i]..s.rows[i + 1]] { sum += t.share * x[from + t.of] }
+    sum
+}
+
+/// How fast spring `i` changes its speed, for a state of all `u` and then all `v`.
+fn Net.change(s: Net, x: [f64], i: u64) -> f64 { -s.pull(x, 0, i) - s.drag * x[s.n + i] - s.stiff * s.pull(x, s.n, i) }
+
+/// The state after `t` more seconds, exp(A t) x: the series, applied to this one state. Most springs
+/// are tied to a few others only, so this takes a hundredth of the work of the whole matrix.
+fn Net.after(s: Net, x: [f64], t: f64) -> Vec<f64> {
+    // Short enough that thirteen terms leave nothing: 0.5^14 / 14! is 1e-15 of it.
+    let most = (std.f64.sqrt(s.top) + s.drag + s.stiff * s.top) * t
+    let hops = std.f64.max((most * 2.0).ceil(), 1.0)
+    let h = t / hops
+    let sum = x.to_vec()
+    for _ in 0..hops.to_u64() {
+        let term = sum.clone()
+        for k in 1u64..14 {
+            let by = h / k.to_f64()
+            term = [(if i < s.n { term[s.n + i] } else { s.change(term, i - s.n) }) * by for i in 0..s.n * 2]
+            for i in 0..sum.len() { sum[i] += term[i] }
+        }
+    }
+    sum
+}
+
+fn Net.begin(s: Net) -> Vec<f64> { [if i < s.n { 1.0f64 } else { 0.0 } for i in 0..s.n * 2] }
+
+/// Twice the energy, v^2 + u K u. Friction only takes from it, however many springs there are.
+fn Net.energy(s: Net, x: [f64]) -> f64 {
+    let e = 0.0f64
+    for i in 0..s.n { e += x[s.n + i] * x[s.n + i] + x[i] * s.pull(x, 0, i) }
+    // Rounding must not turn next to nothing into less than nothing.
+    std.f64.max(e, 0.0)
+}
+
+/// With this energy, a mix of springs can't be further from the goal: the largest w u for u K u = E.
+fn Net.reach(s: Net, energy: f64, mix: [Mix]) -> f64 {
+    let sum = 0.0f64
+    for a in mix { for b in mix { sum += a.share * b.share * s.inverse[a.of * s.n + b.of] } }
+    std.f64.sqrt(energy * sum)
+}
+
+/// No spring changes its speed faster with this energy, from here on, and no change changes faster.
+fn Net.bends(s: Net, energy: f64) -> (f64, f64) {
+    let e = std.f64.sqrt(energy)
+    let slow = s.drag + s.stiff * s.top
+    let second = (std.f64.sqrt(s.top) + slow) * e
+    (second, s.top * e + slow * second)
+}
+
+/// The first three changes of every spring, exactly at this moment, and a limit for the fourth from
+/// here on. All springs together change their speed by `second` at most, and that by `third`. Of
+/// both, a spring gets no more than its own row of K lets through.
+struct Now { speeds: Vec<f64>, bends: Vec<f64>, jolts: Vec<f64>, fourth: Vec<f64> }
+
+fn Net.now(s: Net, x: [f64]) -> Now {
+    let (second, third) = s.bends(s.energy(x))
+    let speeds = x[s.n..s.n * 2].to_vec()
+    let bends: Vec<f64> = [s.change(x, i) for i in 0..s.n]
+    // The equation holds for its own changes too, with each one step further.
+    let jolts: Vec<f64> = [-s.pull(speeds, 0, i) - s.drag * bends[i] - s.stiff * s.pull(bends, 0, i) for i in 0..s.n]
+    let fourth: Vec<f64> = [s.lengths[i] * second + s.drag * third + s.stiff * s.lengths[i] * third for i in 0..s.n]
+    Now { speeds, bends, jolts, fourth }
+}

@@ -1,0 +1,361 @@
+/// A page written in Blood. Elements are nested blocks, named as in a style sheet, and each says itself
+/// how it looks and how it moves:
+///
+///     p.part(".c2.card", size: "150px 210px", closed: "rotate(-2deg)", open: "rotate(-22deg)", follows: ".c1") { p =>
+///         p.put("b.rank", "A")
+///     }
+///
+/// Out comes one HTML file without any script.
+namespace page
+
+pub struct Page {
+    title: str, css: str, body: str
+    /// The scene as text, for the compiler and for whoever wants to check it.
+    scene: str, feels: str
+    /// The parts we are in.
+    inside: Vec<str>
+    /// For each of them, and for the scene itself, whom the next part in it follows as `previous`.
+    previous: Vec<str>
+    /// Plain elements we are in since the last part. A part in one of them would lose its depth and place.
+    between: u64
+    /// The selector that holds while it is open, and whether it can be turned around at any time.
+    when: str, freely: bool
+    wrong: str
+}
+
+/// The places of a scene, as in CSS.
+pub struct Stage { pub size: str, pub perspective: str = "", pub within: str = "1px" }
+
+/// Where a part is and how it moves, as in CSS. `transform` is for a part that stands still.
+///
+/// `follows: "previous"` is the part before it, and for the first one the part it is in. If there is none
+/// with a spring, it follows nobody and is pulled to its goal.
+pub struct Motion {
+    pub at: str = "", pub size: str = "", pub origin: str = "", pub transform: str = ""
+    pub closed: str = "", pub open: str = "", pub follows: str = "", pub with: str = "", pub style: str = ""
+}
+
+pub struct Broken { pub why: str }
+
+/// `b.rank#first[lang=en]` as the start of a tag. Without a name it is a `div`.
+fn start(selector: str, more: str) -> (str, str) {
+    let name = ""
+    let id = ""
+    let classes = ""
+    let rest = ""
+    let at: u64 = 0
+    let n = selector.len()
+    while at < n {
+        let sign = selector.byte(at)
+        let to = at + 1
+        if sign == '[' {
+            while to < n && selector.byte(to) != ']' { to += 1 }
+            rest.push(" ${quoted(selector[at + 1..to].clone())}")
+            to += 1
+        } else {
+            while to < n && selector.byte(to) != '.' && selector.byte(to) != '#' && selector.byte(to) != '[' { to += 1 }
+            if sign == '.' { classes.push("${if classes == "" { "" } else { " " }}${selector[at + 1..to]}") }
+            else if sign == '#' { id = " id=\"${selector[at + 1..to]}\"" }
+            else { name = selector[at..to].clone() }
+        }
+        at = std.num.min(to, n)
+    }
+    if name == "" { name = "div" }
+    let class = if classes == "" { "" } else { " class=\"$classes\"" }
+    let open = "<$name$id$class$rest$more>"
+    (name, open)
+}
+
+/// `title=two words` needs quotes in HTML.
+fn quoted(attribute: str) -> str {
+    let at = attribute.find("=") catch { NotFound => return "$attribute=\"\"" }
+    "${attribute[0..at]}=\"${escaped(attribute[at + 1..attribute.len()].clone())}\""
+}
+
+fn escaped(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;") }
+
+/// An element and what is inside. `p.tag("p.small") { p => ... }`
+pub fn Page.tag(mut p: Page, selector: str, inside: (mut Page) -> ()) {
+    let (name, open) = start(selector, "")
+    p.body.push(open)
+    p.between += 1
+    inside(mut p)
+    p.between -= 1
+    p.body.push("</$name>")
+}
+
+/// A `div`, or whatever the selector names.
+pub fn Page.div(mut p: Page, selector: str, inside: (mut Page) -> ()) { p.tag(selector, inside) }
+
+/// An element with nothing but text in it.
+pub fn Page.put(mut p: Page, selector: str, text: str) {
+    let (name, open) = start(selector, "")
+    p.body.push("$open${escaped(text)}</$name>")
+}
+
+pub fn Page.text(mut p: Page, text: str) { p.body.push(escaped(text)) }
+
+/// HTML as it is, for what has no block.
+pub fn Page.html(mut p: Page, html: str) { p.body.push(html) }
+
+/// Rules for the style sheet, as CSS.
+pub fn Page.css(mut p: Page, css: str) { p.css.push(css); p.css.push("\n") }
+
+/// A switch with one text for each way. A scene after it is open while it is on.
+pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) {
+    p.when = ":root:has(#$id:checked)"
+    p.freely = false
+    p.body.push("<input type=checkbox id=$id class=switch><label for=$id class=switch></label>")
+    p.css("input.switch{position:absolute;opacity:0;pointer-events:none}label[for=$id]::before{content:\"${open.replace("\"", "\\\"")}\"}#$id:checked+label::before{content:\"${close.replace("\"", "\\\"")}\"}")
+}
+
+/// The same switch, but the scene can be turned around on the way without losing its speed, twice before
+/// it has settled. Whoever clicks even quicker catches a layer that still moves, and that one stumbles.
+///
+/// A spring that is sent back halfway moves like one that goes on, plus a new one the other way. So
+/// three layers take turns, and each click sends only the one that has rested longest. That takes six
+/// states, and the label in sight always leads to the next.
+pub fn Page.swing(mut p: Page, id: str, open: str, close: str) {
+    p.when = ":root:has(#$id-1:checked,#$id-3:checked,#$id-5:checked)"
+    p.freely = true
+    for i in 0..6u64 { p.body.push("<input type=radio name=$id id=$id-$i class=switch${if i == 0 { " checked" } else { "" }}>") }
+    for i in 0..6u64 {
+        p.body.push("<label for=$id-${(i + 1) % 6} class=\"switch after-$i\">${escaped(if i % 2 == 0 { open } else { close })}</label>")
+        p.css(":root:not(:has(#$id-$i:checked)) .after-$i{display:none}")
+    }
+    p.css("input.switch{position:absolute;opacity:0;pointer-events:none}")
+}
+
+/// One of several, the first to begin with. `p.springs("very calm", ...)` is for the choice "Very calm".
+pub fn Page.choice(mut p: Page, name: str, texts: [str]) {
+    for i in 0..texts.len() {
+        let id = plain(texts[i])
+        p.body.push("<label><input type=radio name=$name id=$id${if i == 0 { " checked" } else { "" }}>${escaped(texts[i])}</label> ")
+    }
+}
+
+/// The springs on the way there, as CSS: `p.opens("easy", "pull: 700; link: 2600; drag: 11")`. The
+/// name is a choice on the page or a class further up, and without one they are for all.
+pub fn Page.opens(mut p: Page, name: str, springs: str) { p.feels.push("opens ${chosen(name)} { $springs }\n") }
+
+pub fn Page.closes(mut p: Page, name: str, springs: str) { p.feels.push("closes ${chosen(name)} { $springs }\n") }
+
+fn chosen(name: str) -> str { if name == "" { ":root" } else { ".${plain(name)}, :root:has(#${plain(name)}:checked)" } }
+
+/// A name that can be an id and a class: "Very calm" is `very-calm`.
+fn plain(text: str) -> str {
+    let out = ""
+    let low = std.text.ascii_lower_str(text)
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' { out.push(low[i..i + 1]) } else if !out.ends_with("-") { out.push("-") }
+    }
+    out
+}
+
+/// The springs for both ways. Only then a scene that is turned around moves like one true spring.
+pub fn Page.springs(mut p: Page, name: str, springs: str) { p.opens(name, springs); p.closes(name, springs) }
+
+/// What moves. Needs a `toggle` or a `swing` before it.
+pub fn Page.scene(mut p: Page, selector: str, stage: Stage, inside: (mut Page) -> ()) {
+    if p.scene != "" { p.wrong = "there can be only one scene on a page"; return }
+    if p.when == "" { p.wrong = "a scene needs a toggle or a swing before it"; return }
+    p.scene = "scene ${first_class(selector)} { size: ${stage.size};${said("perspective", stage.perspective)} within: ${stage.within}; open: ${p.when};${if p.freely { " turns: freely;" } else { "" }} }\n"
+    let (name, open) = start(selector, "")
+    p.body.push(open)
+    let between = p.between
+    p.between = 0
+    inside(mut p)
+    p.between = between
+    p.body.push("</$name>")
+}
+
+fn said(key: str, value: str) -> str { if value == "" { "" } else { " $key: $value;" } }
+
+/// A part is known by its first class.
+fn first_class(selector: str) -> str {
+    let from = selector.find(".") catch { NotFound => return selector.clone() }
+    let to = from + 1
+    while to < selector.len() && selector.byte(to) != '.' && selector.byte(to) != '#' && selector.byte(to) != '[' { to += 1 }
+    selector[from..to].clone()
+}
+
+/// A part of the scene, moving along with the part it is in.
+pub fn Page.part(mut p: Page, selector: str, m: Motion, inside: (mut Page) -> ()) {
+    let name = first_class(selector)
+    if p.scene == "" { p.wrong = "$name has to be in a scene" }
+    if p.between > 0 { p.wrong = "$name is in a plain element. A part has to be directly in the scene or in another part" }
+    let n = p.inside.len()
+    let follows = ""
+    for w in scene.words(m.follows) {
+        let one = if w == "previous" { p.previous[n].clone() } else { w.clone() }
+        if one != "" { follows.push("${if follows == "" { "" } else { " " }}$one") }
+    }
+    let with = scene.words(m.with)
+    let sprung = (follows != "" || scene.changes(m.closed, m.open)) && (with.is_empty() || with.contains(name))
+    if sprung { p.previous[n] = name.clone() }
+    let within = if n > 0 { " in: ${p.inside[n - 1]};" } else { "" }
+    p.scene.push("part $name {$within${said("at", m.at)}${said("size", m.size)}${said("origin", m.origin)}${said("transform", m.transform)}${said("closed", m.closed)}${said("open", m.open)}${said("follows", follows)}${said("with", m.with)} }\n")
+    let wrappers: Vec<str> = []
+    if p.freely && m.closed != "" {
+        wrappers = scene.layers(name[1..name.len()].clone(), m.closed, m.open) catch { scene.Unclear { why, .. } => { p.wrong = "$name: $why"; [] } }
+    }
+    for w in wrappers { p.body.push("<div class=\"$w\">") }
+    let (tag, open) = start(selector, if m.style == "" { "" } else { " style=\"${escaped(m.style)}\"" })
+    p.body.push(open)
+    p.inside.push(name.clone())
+    p.previous.push(if sprung { name } else { "" })
+    let between = p.between
+    p.between = 0
+    inside(mut p)
+    p.between = between
+    let _ = p.previous.pop() catch { NotFound => "" }
+    let _ = p.inside.pop() catch { NotFound => "" }
+    p.body.push("</$tag>")
+    for _ in 0..wrappers.len() { p.body.push("</div>") }
+}
+
+/// An SVG as a picture for the style sheet.
+pub fn picture(svg: str) -> str { "url(\"data:image/svg+xml,${svg.replace("%", "%25").replace("#", "%23").replace("\"", "'").replace("\n", " ")}\")" }
+
+/// The whole page as HTML, and its scene as text.
+pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
+    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    inside(mut p)
+    if p.wrong != "" { fail Broken { why: p.wrong } }
+    let moves = ""
+    if p.scene != "" {
+        for way in ["opens", "closes"] { if !p.feels.contains("$way ") { fail Broken { why: "there are no springs for one way: it needs p.$way, or p.springs for both" } } }
+        p.scene.push(p.feels)
+        moves = scene.compile(p.scene) catch {
+            scene.Unclear { line, why } => { let lines = p.scene.lines(); fail Broken { why: "$why, in: ${lines[line - 1]}" } }
+            spring.TooHard { why } => fail spring.TooHard { why }
+        }
+    }
+    let html = "<!doctype html>\n<html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${escaped(p.title)}</title>\n<style>\n$moves${p.css}</style>\n${p.body}\n"
+    (html, p.scene)
+}
+
+/// The same as an SVG with the page inside, `wide` and `high` in pixels. It moves and thinks in an `<img>`
+/// too, for example in a README. Nobody can click in there, so it needs a clock of its own. `drawing` is
+/// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
+/// its own size, WebKit puts such HTML in the wrong place.
+pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
+    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    inside(mut p)
+    if p.wrong != "" { fail Broken { why: p.wrong } }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
+}
+
+/// For `main`: prints the page, or its scene if the program is called with `scene`.
+pub fn publish(title: str, inside: (mut Page) -> ()) -> u8 needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks } {
+    try {
+        let (html, scene) = write(title, inside)?
+        let args = std.os.args()
+        std.sys.Stdio.write_out(if args.len() > 0 && args[0] == "scene" { scene } else { html })?
+        0
+    } catch {
+        Broken { why } => { std.sys.Stdio.eprintln(why); 1 }
+        spring.TooHard { why } => { std.sys.Stdio.eprintln(why); 1 }
+        std.sys.IoError { .. } => 1
+    }
+}
+
+/// Where a part is and how it is turned, in pixels and degrees.
+@derive(Copy)
+pub struct Pose {
+    pub x: f64 = 0.0, pub y: f64 = 0.0, pub z: f64 = 0.0
+    pub turn_y: f64 = 0.0, pub turn_x: f64 = 0.0, pub turn: f64 = 0.0
+    pub wide: f64 = 1.0, pub high: f64 = 1.0
+}
+
+fn short(x: f64) -> str { spring.decimal((x * 100.0).round().to_i64(), 2) }
+
+/// All poses have the same functions in the same order, so the browser moves each number by itself.
+pub fn Pose.css(a: Pose) -> str {
+    "translate3d(${short(a.x)}px,${short(a.y)}px,${short(a.z)}px) rotateY(${short(a.turn_y)}deg) rotateX(${short(a.turn_x)}deg) rotate(${short(a.turn)}deg) scale(${short(a.wide)},${short(a.high)})"
+}
+
+/// How far any point of a part, `arm` from its middle at most, moves on the screen while its spring
+/// goes the whole way from `a` to `b`, if the eye is `eye` away. Nothing swings further than `over`
+/// past either end.
+fn Pose.way(a: Pose, b: Pose, arm: f64, eye: f64, over: f64) -> f64 {
+    let size = std.f64.max(std.f64.max(a.wide, b.wide), std.f64.max(a.high, b.high)) + over * ((a.wide - b.wide).abs() + (a.high - b.high).abs())
+    let moved = std.f64.sqrt(square(a.x - b.x) + square(a.y - b.y) + square(a.z - b.z))
+    let turned = ((a.turn_y - b.turn_y).abs() + (a.turn_x - b.turn_x).abs() + (a.turn - b.turn).abs()) * std.f64.PI / 180.0
+    let space = moved + arm * size * turned + arm * std.f64.max((a.wide - b.wide).abs(), (a.high - b.high).abs())
+    // The nearest to the eye and the furthest from the middle that it can get on the way.
+    let near = std.f64.max(a.z, b.z) + over * (a.z - b.z).abs() + arm * size
+    let aside = std.f64.max(out(a), out(b)) + over * moved + arm * size
+    let depth = std.f64.max(eye - near, 1.0)
+    space * eye / depth * std.f64.sqrt(1.0 + square(aside / depth))
+}
+
+fn out(a: Pose) -> f64 { std.f64.sqrt(a.x * a.x + a.y * a.y) }
+
+fn square(x: f64) -> f64 { x * x }
+
+/// One curve for each spring of a net. They only say how much of the way is done, so they serve
+/// every way between any two poses.
+pub struct Flight { pub ms: u64, pub curves: Vec<str>, pub pixels: f64, pub over: f64 }
+
+/// Spring `i` follows `leader[i]`, or is pulled to the goal itself. `ways[i]` is the longest way of
+/// its parts in pixels, and no point of them is ever more than `within` pixels off. The ways were
+/// measured for swings of `over` at most, so it refuses springs that swing further.
+pub fn fly(leader: [Option<u64>], feel: scene.Feel, ways: [f64], within: f64, over: f64) -> Flight fails { spring.TooHard } {
+    let n = leader.len()
+    let ties: Vec<(u64, u64)> = []
+    for i in 0..n { if leader[i] is .Some(k) { ties.push((i, k)) } }
+    let net = scene.Scene { name: "", size: (0.0, 0.0), eye: .None, within, when: "", freely: false, parts: [], feels: [], springs: [i for i in 0..n], ties }.net(feel)?
+    let x = net.begin()
+    let ms: u64 = 0
+    loop {
+        let e = net.energy(x)
+        let calm = true
+        for i in 0..n { if net.reach(e, [scene.Mix { of: i, share: 1.0 }]) * ways[i] > within / 3.0 { calm = false } }
+        if calm { break }
+        x = net.after(x, 0.001)
+        ms += 1
+        if ms > spring.LONGEST { fail spring.TooHard { why: "it takes more than 10 seconds to settle" } }
+    }
+    let parts: u64 = 10_000
+    let h = ms.to_f64() / 1000.0 / parts.to_f64()
+    let real: Vec<Vec<f64>> = Vec.filled(n, [])
+    let between: Vec<f64> = Vec.filled(n, 0.0)
+    x = net.begin()
+    let rest = 0.0f64
+    for _ in 0..parts + 1 {
+        rest = net.energy(x)
+        let now = net.now(x)
+        for i in 0..n {
+            real[i].push(1.0 - x[i])
+            // Between two moments the motion leaves its chord by h^2 / 8 of its bend at most.
+            between[i] = std.f64.max(between[i], h * h / 8.0 * (now.bends[i].abs() + h * (now.jolts[i].abs() + h * now.fourth[i])))
+        }
+        x = net.after(x, h)
+    }
+    let f = Flight { ms, curves: [], pixels: 0.0, over: 0.0 }
+    for i in 0..n {
+        let goal = real[i].clone()
+        goal[parts] = 1.0
+        // Every fourth moment is quicker, but a stiff spring may need them all.
+        let room = within / ways[i] - between[i] - 1.0 / spring.UNIT
+        let points = spring.beside(goal, room, 4, 1.0) catch { spring.TooHard { .. } => spring.beside(goal, room, 1, 1.0)? }
+        // The proof, from the points as printed.
+        let worst = net.reach(rest, [scene.Mix { of: i, share: 1.0 }])
+        for k in 1..points.len() {
+            let p = points[k - 1]
+            let q = points[k]
+            for at in p.at..q.at + 1 {
+                let line = (p.height.to_f64() + (q.height - p.height).to_f64() * (at - p.at).to_f64() / (q.at - p.at).to_f64()) / spring.UNIT
+                worst = std.f64.max(worst, (line - real[i][at]).abs() + between[i])
+                f.over = std.f64.max(f.over, std.f64.max(line - 1.0, -line))
+            }
+        }
+        f.pixels = std.f64.max(f.pixels, worst * ways[i])
+        f.curves.push(spring.Curve { ms, parts, points, error: worst }.css())
+    }
+    if !(f.pixels <= within) { fail spring.TooHard { why: "no curve is that close" } }
+    if f.over > over { fail spring.TooHard { why: "the springs swing ${f.over} past the goal, more than the ${over} that was allowed for" } }
+    f
+}

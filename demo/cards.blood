@@ -1,0 +1,55 @@
+/// A stack of cards that turns over and fans out. Turn it around whenever you like.
+namespace cards
+
+const RANKS: [str; 7] = ["8", "9", "10", "J", "Q", "K", "A"]
+/// Nobody stacks cards neatly.
+const MESSY: [str; 7] = ["1.5", "-2", "0.5", "2", "-1", "-0.5", "1"]
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("A stack of cards", draw) } }
+
+fn draw(mut p: page.Page) {
+    p.css(LOOK)
+    p.tag("form") { p =>
+        p.swing("open", "Show the hand", "Stack them up")
+        p.choice("feel", ["Calm", "Feral"])
+    }
+    p.springs("calm", "pull: 900; link: 3000; drag: 17; stiff: 0.003")
+    p.springs("feral", "pull: 2025; link: 6750; drag: 6.75; stiff: 0.00067")
+
+    p.scene(".scene", size: "720px 440px", perspective: "1200px") { p =>
+        p.part(".table", size: "720px 440px", transform: "rotateX(28deg)") { p =>
+            // The whole stack turns over and grows. The first card goes with it, each other with the one below.
+            p.part(".deck", at: "285px 110px", size: "150px 210px", closed: "rotateY(180deg) scale(0.8)", open: "rotateY(0deg) scale(1)") { p =>
+                for i in 0..7u64 {
+                    let up = "translateZ(${(i + 1) * 2}px)"
+                    p.part(".c$i.card", size: "150px 210px", origin: "75px 400px", closed: "$up rotate(${MESSY[i]}deg)", open: "$up rotate(${i.to_i64() * 11 - 33}deg)", follows: "previous") { p =>
+                        p.tag("b") { p =>
+                            p.put("s", "${RANKS[i]} ♠")
+                            p.put("u", "♠")
+                            p.put("s", "${RANKS[i]} ♠")
+                        }
+                        p.put("i", "")
+                    }
+                }
+            }
+        }
+    }
+}
+
+const LOOK: str = "
+:root { color-scheme: dark; background: #1d3a30; color: #eef0e6; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif }
+body { margin: 0; display: grid; justify-items: center; overflow: hidden }
+form { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: center; padding: 24px 16px }
+label { cursor: pointer; padding: 8px 4px }
+label.switch { background: #f0d58a; color: #1d3a30; font-weight: 650; padding: 10px 20px; border-radius: 6px; user-select: none }
+input { accent-color: #f0d58a; width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: -3px }
+form:has(.switch:focus-visible) label.switch { outline: 3px solid #fff; outline-offset: 3px }
+.card { transform-style: preserve-3d }
+.card > * { position: absolute; inset: 0; border-radius: 10px; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 0 0 1px #0003, 0 1px 5px #0004 }
+.card b { background: #fbf8ef; color: #1c2126; display: grid; font-weight: 400 }
+.card s { position: absolute; left: 7px; top: 8px; width: 26px; text-decoration: none; text-align: center; font: 600 21px/1 ui-serif, Georgia, serif }
+.card s:last-child { left: auto; top: auto; right: 7px; bottom: 8px; rotate: 180deg }
+.card u { place-self: center; text-decoration: none; font-size: 76px; line-height: 1 }
+.card i { transform: rotateY(180deg); background: repeating-linear-gradient(45deg, #fff3 0 2px, #0000 2px 9px), repeating-linear-gradient(-45deg, #fff3 0 2px, #0000 2px 9px), #9c2f35; border: 7px solid #fbf8ef; box-sizing: border-box }
+@media (max-width: 719px) { .scene { zoom: .5 } }
+"

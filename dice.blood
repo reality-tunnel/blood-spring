@@ -1,0 +1,36 @@
+/// Small helpers for pages that are drawn by rule and by chance.
+namespace page
+
+/// f(0), f(1), ... with something between them.
+pub fn join(n: u64, between: str, f: u64 -> str) -> str {
+    let out = ""
+    for i in 0..n {
+        if i > 0 { out.push(between) }
+        out.push(f(i))
+    }
+    out
+}
+
+/// A number as CSS and SVG write it, with one decimal.
+pub fn tenth(x: f64) -> str { spring.decimal((x * 10.0).round().to_i64(), 1) }
+
+/// Chance that is the same every time.
+pub struct Dice { pub state: u64 }
+
+/// splitmix64
+@overflow(wrap)
+pub fn Dice.next(mut d: Dice) -> f64 {
+    d.state += 0x9E3779B97F4A7C15
+    let z = d.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    ((z ^ (z >> 31)) >> 11).to_f64() / 9007199254740992.0
+}
+
+/// Around 0, mostly within 1.
+pub fn Dice.normal(mut d: Dice) -> f64 { std.f64.sqrt(-2.0 * std.f64.ln(1.0 - d.next())) * std.f64.cos(2.0 * std.f64.PI * d.next()) }
+
+/// Evenly from `low` to `high`.
+pub fn Dice.within(mut d: Dice, low: f64, high: f64) -> f64 { low + d.next() * (high - low) }
+
+pub fn Dice.pick(mut d: Dice, n: u64) -> u64 { (d.next() * n.to_f64()).to_u64() }

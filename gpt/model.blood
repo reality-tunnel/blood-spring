@@ -1,0 +1,229 @@
+/// Karpathy's microgpt in Blood: the same model, the same training, other documents.
+/// https://gist.github.com/karpathy/8627fe009c40f57531cb18360106ce95
+namespace gpt
+
+/// Every number that is worked out goes on a tape, with the numbers it came from and how strongly it
+/// depends on each. Backwards along the tape, each passes its share of the blame on.
+struct Tape { value: Vec<f64>, blame: Vec<f64>, first: Vec<u64>, from: Vec<u64>, slope: Vec<f64> }
+
+/// The place of a number on the tape.
+@derive(Copy)
+struct Num { at: u64 }
+
+fn Tape.new() -> Tape { Tape { value: [], blame: [], first: [0], from: [], slope: [] } }
+
+fn Tape.done(mut t: Tape, value: f64) -> Num {
+    t.value.push(value)
+    t.blame.push(0.0)
+    t.first.push(t.from.len())
+    Num { at: t.value.len() - 1 }
+}
+
+fn Tape.on(mut t: Tape, a: Num, slope: f64) { t.from.push(a.at); t.slope.push(slope) }
+
+/// A number that depends on one other.
+fn Tape.one(mut t: Tape, a: Num, value: f64, slope: f64) -> Num { t.on(a, slope); t.done(value) }
+
+/// a[0] b[0] + a[1] b[1] + ...
+fn Tape.dot(mut t: Tape, a: [Num], b: [Num]) -> Num {
+    let sum = 0.0f64
+    for i in 0..a.len() {
+        let x = t.value[a[i].at]
+        let y = t.value[b[i].at]
+        sum += x * y
+        t.on(a[i], y)
+        t.on(b[i], x)
+    }
+    t.done(sum)
+}
+
+fn Tape.add(mut t: Tape, a: [Num], b: [Num]) -> Vec<Num> {
+    let out: Vec<Num> = []
+    for i in 0..a.len() {
+        t.on(a[i], 1.0)
+        t.on(b[i], 1.0)
+        out.push(t.done(t.value[a[i].at] + t.value[b[i].at]))
+    }
+    out
+}
+
+fn Tape.backward(mut t: Tape, loss: Num) {
+    t.blame[loss.at] = 1.0
+    let at = loss.at + 1
+    while at > 0 {
+        at -= 1
+        let blame = t.blame[at]
+        if blame == 0.0 { continue }
+        for e in t.first[at]..t.first[at + 1] { t.blame[t.from[e]] += t.slope[e] * blame }
+    }
+}
+
+/// The size of a model. `letters` is the vocabulary, `places` the longest text, and the rest is the
+/// original's: one layer, 16 wide, with 4 heads.
+@derive(Copy)
+struct Shape { letters: u64, places: u64, width: u64 = 16, heads: u64 = 4, layers: u64 = 1 }
+
+@derive(Copy)
+struct Matrix { start: u64, rows: u64, cols: u64 }
+
+/// The letters, the places, for each layer query, key, value, out, up and down, and the last one.
+fn Shape.matrices(s: Shape) -> Vec<Matrix> {
+    let w = s.width
+    let sizes: Vec<(u64, u64)> = [(s.letters, w), (s.places, w)]
+    for _ in 0..s.layers { for size in [(w, w), (w, w), (w, w), (w, w), (4 * w, w), (w, 4 * w)] { sizes.push(size) } }
+    sizes.push((s.letters, w))
+    let out: Vec<Matrix> = []
+    let start: u64 = 0
+    for (rows, cols) in sizes {
+        out.push(Matrix { start, rows, cols })
+        start += rows * cols
+    }
+    out
+}
+
+fn Shape.size(s: Shape) -> u64 { let m = s.matrices(); let last = m[m.len() - 1]; last.start + last.rows * last.cols }
+
+fn row(m: Matrix, i: u64) -> Vec<Num> { [Num { at: m.start + i * m.cols + j } for j in 0..m.cols] }
+
+fn Tape.linear(mut t: Tape, x: [Num], m: Matrix) -> Vec<Num> {
+    let out: Vec<Num> = []
+    for i in 0..m.rows { out.push(t.dot(row(m, i), x)) }
+    out
+}
+
+fn Tape.softmax(mut t: Tape, x: [Num]) -> Vec<Num> {
+    let top = -std.f64.INFINITY
+    for a in x { top = std.f64.max(top, t.value[a.at]) }
+    let e: Vec<f64> = [std.f64.exp(t.value[a.at] - top) for a in x]
+    let sum = 0.0f64
+    for y in e { sum += y }
+    let out: Vec<Num> = []
+    for i in 0..x.len() {
+        let p = e[i] / sum
+        for j in 0..x.len() { t.on(x[j], (if i == j { p } else { 0.0 }) - p * e[j] / sum) }
+        out.push(t.done(p))
+    }
+    out
+}
+
+fn Tape.rmsnorm(mut t: Tape, x: [Num]) -> Vec<Num> {
+    let squares = t.dot(x, x)
+    let ms = t.value[squares.at] / x.len().to_f64() + 1.0e-5
+    let scale = t.one(squares, std.f64.pow(ms, -0.5), -0.5 * std.f64.pow(ms, -1.5) / x.len().to_f64())
+    let out: Vec<Num> = []
+    for a in x { out.push(t.dot([a], [scale])) }
+    out
+}
+
+/// What the letters so far remember in each layer: their keys and values.
+struct Memory { keys: Vec<Vec<Vec<Num>>>, values: Vec<Vec<Vec<Num>>> }
+
+fn Shape.nothing_said(s: Shape) -> Memory { Memory { keys: Vec.filled(s.layers, []), values: Vec.filled(s.layers, []) } }
+
+/// How likely each letter is to come next, before softmax.
+fn Tape.gpt(mut t: Tape, s: Shape, letter: u64, place: u64, mut past: Memory) -> Vec<Num> {
+    let m = s.matrices()
+    let head = s.width / s.heads
+    let start = t.add(row(m[0], letter), row(m[1], place))
+    let x = t.rmsnorm(start)
+    for layer in 0..s.layers {
+        let of = 2 + 6 * layer
+        let y = t.rmsnorm(x)
+        let q = t.linear(y, m[of])
+        past.keys[layer].push(t.linear(y, m[of + 1]))
+        past.values[layer].push(t.linear(y, m[of + 2]))
+        let heard: Vec<Num> = []
+        let scale = std.f64.pow(head.to_f64(), -0.5)
+        for h in 0..s.heads {
+            let asks: Vec<Num> = []
+            for k in past.keys[layer] {
+                let fit = t.dot(q[h * head..h * head + head], k[h * head..h * head + head])
+                asks.push(t.one(fit, t.value[fit.at] * scale, scale))
+            }
+            let share = t.softmax(asks)
+            for j in h * head..h * head + head {
+                let said: Vec<Num> = [v[j] for v in past.values[layer]]
+                heard.push(t.dot(share, said))
+            }
+        }
+        let told = t.linear(heard, m[of + 3])
+        let z = t.add(told, x)
+        let w = t.rmsnorm(z)
+        let up: Vec<Num> = []
+        for a in t.linear(w, m[of + 4]) {
+            let v = t.value[a.at]
+            up.push(t.one(a, std.f64.max(v, 0.0), if v > 0.0 { 1.0 } else { 0.0 }))
+        }
+        let down = t.linear(up, m[of + 5])
+        x = t.add(down, z)
+    }
+    t.linear(x, m[m.len() - 1])
+}
+
+/// The mean loss on one document, and the blame of each parameter.
+fn lesson(shape: Shape, p: [f64], doc: [u64]) -> (f64, Vec<f64>) {
+    let t = Tape.new()
+    for x in p { let _ = t.done(x) }
+    let past = shape.nothing_said()
+    let n = doc.len() - 1
+    let losses: Vec<Num> = []
+    let shares: Vec<Num> = []
+    for at in 0..n {
+        let guess = t.gpt(shape, doc[at], at, mut past)
+        let chance = t.softmax(guess)[doc[at + 1]]
+        losses.push(t.one(chance, -std.f64.ln(t.value[chance.at]), -1.0 / t.value[chance.at]))
+        shares.push(t.done(1.0 / n.to_f64()))
+    }
+    let loss = t.dot(losses, shares)
+    t.backward(loss)
+    (t.value[loss.at], t.blame[0..p.len()].to_vec())
+}
+
+/// A document is its letters, the first being where it starts and the last its end. Each step learns from
+/// `batch` of them side by side. The sum goes by their order, so any number of cores learns the same.
+fn train(shape: Shape, docs: Vec<Vec<u64>>, steps: u64, batch: u64) -> Vec<f64> needs { std.tasks.Tasks } {
+    let size = shape.size()
+    let dice = page.Dice { state: 42 }
+    let p: Vec<f64> = [dice.normal() * 0.08 for _ in 0..size]
+    let first: Vec<f64> = Vec.filled(size, 0.0)
+    let second: Vec<f64> = Vec.filled(size, 0.0)
+    for step in 0..steps {
+        let now: Vec<u64> = [(step * batch + i) % docs.len() for i in 0..batch]
+        let found = std.tasks.par_map_dynamic(now, 1, |i: u64| -> (f64, Vec<f64>) { lesson(shape, p, docs[i]) })
+        // Adam, as in the original.
+        let rate = 0.01 * (1.0 - step.to_f64() / steps.to_f64())
+        let k = (step + 1).to_f64()
+        let a = 1.0 - std.f64.pow(0.85, k)
+        let b = 1.0 - std.f64.pow(0.99, k)
+        for i in 0..size {
+            let g = 0.0f64
+            for one in found { g += one.1[i] }
+            g /= batch.to_f64()
+            first[i] = 0.85 * first[i] + 0.15 * g
+            second[i] = 0.99 * second[i] + 0.01 * g * g
+            p[i] -= rate * (first[i] / a) / (std.f64.sqrt(second[i] / b) + 1.0e-8)
+        }
+    }
+    p
+}
+
+/// Letters up to the one that ends it, drawn by chance at this temperature. At 0 always the likeliest.
+fn speak(shape: Shape, p: [f64], start: u64, end: u64, warm: f64, move d: page.Dice) -> Vec<u64> {
+    let t = Tape.new()
+    for x in p { let _ = t.done(x) }
+    let past = shape.nothing_said()
+    let letter = start
+    let out: Vec<u64> = []
+    for at in 0..shape.places {
+        let guess = t.gpt(shape, letter, at, mut past)
+        let best = -std.f64.INFINITY
+        for i in 0..end + 1 {
+            // Noise like this, and then the largest: that is a fair draw.
+            let x = t.value[guess[i].at] - (if warm > 0.0 { warm * std.f64.ln(-std.f64.ln(d.within(1.0e-9, 1.0))) } else { 0.0 })
+            if x > best { best = x; letter = i }
+        }
+        if letter == end { break }
+        out.push(letter)
+    }
+    out
+}

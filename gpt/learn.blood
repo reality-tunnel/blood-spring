@@ -1,0 +1,65 @@
+/// Lets microgpt read one document per line, and writes down what it has learned.
+///
+///     ./makelearn lines.txt 16000 32 1 > gpt/dream.txt
+namespace learn
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { study() } }
+
+fn study() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    try {
+        let args = std.os.args()
+        if args.len() == 2 {
+            // How surprised is a mind by lines it may not have read?
+            let mind = dream.remember(std.sys.Fs.read_text(args[0])?)?
+            let docs = spelled(std.sys.Fs.read_text(args[1])?.lines(), mind.letters)
+            let all: Vec<f64> = std.tasks.par_map_dynamic(docs, 1, |doc: Vec<u64>| -> f64 { gpt.lesson(mind.shape, mind.p, doc).0 })
+            let loss = 0.0f64
+            for x in all { loss += x / docs.len().to_f64() }
+            std.sys.Stdio.eprintln("loss $loss on ${docs.len()} lines")
+            return 0
+        }
+        if args.len() != 4 { std.sys.Stdio.eprintln("usage: learn LINES STEPS WIDTH LAYERS > MIND, or learn MIND LINES"); return 2 }
+        let lines = std.sys.Fs.read_text(args[0])?.lines()
+        let letters = signs(lines)
+        let end = letters.len()
+        let docs = spelled(lines, letters)
+        let places: u64 = 0
+        for doc in docs { places = std.num.max(places, doc.len() - 1) }
+        let d = page.Dice { state: 5 }
+        for i in 0..docs.len() { let k = i + d.pick(docs.len() - i); let x = docs[i].clone(); docs[i] = docs[k].clone(); docs[k] = move x }
+        let shape = gpt.Shape { letters: end + 1, places, width: std.num.parse_u64(args[2])?, layers: std.num.parse_u64(args[3])? }
+        std.sys.Stdio.eprintln("${docs.len()} lines, $end letters, $places places, ${shape.size()} numbers")
+        let p = gpt.train(shape, docs, std.num.parse_u64(args[1])?, 8)
+        std.sys.Stdio.write_out("$letters\n$places ${shape.width} ${shape.heads} ${shape.layers}\n${page.join(p.len(), " ") { i => "${gpt.thousandths(p[i])}" }}\n")?
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("can't read or write that"); 1 } }
+}
+
+/// Each line as letters, between two signs for its start and its end. What it can't spell is left out.
+fn spelled(lines: [str], letters: str) -> Vec<Vec<u64>> {
+    let end = letters.len()
+    let docs: Vec<Vec<u64>> = []
+    for line in lines {
+        let doc: Vec<u64> = [end]
+        for i in 0..line.len() { for k in 0..end { if letters.byte(k) == line.byte(i) { doc.push(k) } } }
+        doc.push(end)
+        docs.push(move doc)
+    }
+    docs
+}
+
+/// The letters that occur, each once.
+fn signs(lines: [str]) -> str {
+    let used: Vec<bool> = Vec.filled(128, false)
+    for line in lines { for i in 0..line.len() { if line.byte(i) < 128 { used[line.byte(i).to_u64()] = true } } }
+    let all = " !\"#$$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    let out = ""
+    for i in 0..all.len() { if used[all.byte(i).to_u64()] { out.push(all[i..i + 1]) } }
+    out
+}
+
+fn told(letters: str, text: [u64]) -> str {
+    let out = ""
+    for i in text { out.push(letters[i..i + 1]) }
+    out
+}

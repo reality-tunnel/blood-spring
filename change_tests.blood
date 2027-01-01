@@ -1,0 +1,215 @@
+/// Nobody knows the right answer for a scene made by chance. But change it in a way whose effect is
+/// known, and the answer has to follow. Idea from the match of 2026-12-31, see FROM-KIT.md.
+namespace scene
+
+const SPRING: str = "opens { pull: 700; link: 1500; drag: 14; stiff: 0.003; }\n"
+
+fn stage(more: str) -> str { "scene .s { size: 400px 300px; perspective: 900px; open: .on;$more }\n" }
+
+/// Up to five parts, each in one of those before or in none, with names that start with `name`.
+fn chance(name: str, mut d: page.Dice) -> str {
+    let out = ""
+    for i in 0..2 + d.pick(4) {
+        let around = if i > 0 && d.next() < 0.7 { " in: .$name${d.pick(i)};" } else { "" }
+        let follows = if i > 0 && d.next() < 0.6 { " follows: .$name${d.pick(i)};" } else { "" }
+        let closed = ""
+        let open = ""
+        for k in 0..1 + d.pick(3) {
+            let kind = ["translate(%px, %px)", "translateZ(%px)", "rotateX(%deg)", "rotateY(%deg)", "rotate(%deg)", "scale(0.%)"][d.pick(6)]
+            for w in 0..2u64 {
+                let text = kind.clone()
+                while text.contains("%") {
+                    let x = d.within(-90.0, 90.0).round().to_i64()
+                    if kind.contains("scale") { x = x.abs() + 10 }
+                    let at = text.find("%") catch { NotFound => 0 }
+                    text = "${text[0..at]}$x${text[at + 1..text.len()]}"
+                }
+                if w == 0 { closed.push("${if k == 0 { "" } else { " " }}$text") } else { open.push("${if k == 0 { "" } else { " " }}$text") }
+            }
+        }
+        out.push("part .$name$i {$around at: ${d.pick(90)}px ${d.pick(90)}px; size: ${20 + d.pick(80)}px ${20 + d.pick(80)}px; origin: ${d.pick(99)}px ${d.pick(99)}px; closed: $closed; open: $open;$follows }\n")
+    }
+    out
+}
+
+/// What the proof says about each part, with curves that leave it some room, by name.
+/// `dots` is where every corner really is, at each moment.
+struct Found { names: Vec<str>, curves: Vec<Vec<spring.Point>>, seen: Vec<str>, off: Vec<f64>, dots: Vec<Dot> }
+
+fn found(s: Scene) -> Found needs { std.tasks.Tasks } fails { spring.TooHard } {
+    let seen = s.seen()
+    let r = s.sampled(s.net(s.feels[0])?, seen, 800, 400)
+    let moving: Vec<u64> = [i for i in 0..s.parts.len() if s.parts[i].moves()]
+    let rooms: Vec<f64> = Vec.filled(moving.len(), 0.004)
+    let .Some(curves) = s.curves(r, moving, rooms, 1, false) else { fail spring.TooHard { why: "no curve" } }
+    let off = s.proofs(seen, r, curves)
+    Found { names: [s.parts[i].name.clone() for i in moving], curves, seen: [s.parts[i].name.clone() for i in 0..s.parts.len() if seen[i]], off, dots: r.look.dots }
+}
+
+fn same(a: [f64], b: [f64], factor: f64) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (a[i] * factor - b[i]).abs() > 1.0e-7 * (1.0 + b[i].abs()) { return false } }
+    true
+}
+
+test "mirrored from left to right, every corner is where its mirror image was" {
+    let d = page.Dice { state: 1 }
+    for _ in 0u64..40 {
+        let s = read("${stage("")}${chance("a", mut d)}$SPRING")?
+        let m = s.clone()
+        for i in 0..m.parts.len() {
+            let p = s.parts[i]
+            let around = if p.inside is .Some(k) { s.parts[k].size.0 } else { s.size.0 }
+            m.parts[i].at = (around - p.at.0 - p.size.0, p.at.1)
+            m.parts[i].origin = (p.size.0 - p.origin.0, p.origin.1)
+            for k in 0..p.changes.len() {
+                let c = p.changes[k]
+                if c.kind == .MoveX || c.kind == .TurnY || c.kind == .TurnZ { m.parts[i].changes[k] = Change { start: -c.start, goal: -c.goal, ..c } }
+            }
+        }
+        provide { std.tasks.PoolTasks } {
+            let a = found(s)?
+            let b = found(m)?
+            // The left corners are the right ones now. Only the limits between moments go by the corner
+            // that a part is measured from, so they aren't quite the same.
+            for j in 0..a.dots.len() {
+                let p = a.dots[j]
+                let q = b.dots[if j % 2 == 0 { j + 1 } else { j - 1 }]
+                assert (p.x + q.x).abs() < 1.0e-7 && (p.y - q.y).abs() < 1.0e-7
+                assert (p.ddx + q.ddx).abs() < 1.0e-6 * (1.0 + p.ddx.abs()) && (p.ddy - q.ddy).abs() < 1.0e-6 * (1.0 + p.ddy.abs())
+            }
+            assert a.curves == b.curves
+        }
+    }
+}
+
+test "three times as large, everything is off by three times as much" {
+    let d = page.Dice { state: 2 }
+    for _ in 0u64..40 {
+        let s = read("${stage("")}${chance("a", mut d)}$SPRING")?
+        let m = s.clone()
+        m.size = (s.size.0 * 3.0, s.size.1 * 3.0)
+        m.eye = .Some(2700.0)
+        for i in 0..m.parts.len() {
+            let p = s.parts[i]
+            m.parts[i].at = (p.at.0 * 3.0, p.at.1 * 3.0)
+            m.parts[i].size = (p.size.0 * 3.0, p.size.1 * 3.0)
+            m.parts[i].origin = (p.origin.0 * 3.0, p.origin.1 * 3.0)
+            for k in 0..p.changes.len() {
+                let c = p.changes[k]
+                if c.kind == .MoveX || c.kind == .MoveY || c.kind == .MoveZ { m.parts[i].changes[k] = Change { start: c.start * 3.0, goal: c.goal * 3.0, ..c } }
+            }
+        }
+        provide { std.tasks.PoolTasks } { assert same(found(s)?.off, found(m)?.off, 3.0) }
+    }
+}
+
+test "what has nothing to do with a part changes nothing for it, wherever it stands" {
+    let d = page.Dice { state: 3 }
+    let idle = "part .idle { size: 50px 50px; transform: rotateY(20deg); }\n"
+    for _ in 0u64..30 {
+        let a = chance("a", mut d)
+        let b = chance("b", mut d)
+        provide { std.tasks.PoolTasks } {
+            let one = found(read("${stage("")}$a$SPRING")?)?
+            let two = found(read("${stage("")}$b$SPRING")?)?
+            for text in ["$a$b", "$b$a", "$a$idle$b", "$idle$b$a"] {
+                let both = found(read("${stage("")}$text$SPRING")?)?
+                assert both.names.len() == one.names.len() + two.names.len()
+                assert part_of(both, one) && part_of(both, two)
+            }
+        }
+    }
+}
+
+/// All of `one` is in `both`, with the same curves. Its corners are in the same places.
+fn part_of(both: Found, one: Found) -> bool {
+    for i in 0..one.names.len() {
+        let here = false
+        for k in 0..both.names.len() {
+            if both.names[k] != one.names[i] { continue }
+            here = both.curves[k] == one.curves[i]
+        }
+        if !here { return false }
+    }
+    let moments = one.dots.len() / one.seen.len() / 4
+    for i in 0..one.seen.len() {
+        for k in 0..both.seen.len() {
+            if both.seen[k] != one.seen[i] { continue }
+            // The energy of all springs together limits each, so more of them only loosen the limits.
+            if both.off[k] < one.off[i] * (1.0 - 1.0e-9) { return false }
+            for at in 0..moments { for c in 0..4u64 {
+                let p = both.dots[(at * both.seen.len() + k) * 4 + c]
+                let q = one.dots[(at * one.seen.len() + i) * 4 + c]
+                if (p.x - q.x).abs() + (p.y - q.y).abs() > 1.0e-7 { return false }
+            } }
+        }
+    }
+    true
+}
+
+test "there and back in one piece is the same as the way back of the way back" {
+    let d = page.Dice { state: 4 }
+    for _ in 0u64..20 {
+        let s = read("${stage("")}${chance("a", mut d)}$SPRING")?
+        provide { std.tasks.PoolTasks } { assert same(found(s)?.off, found(s.back().back())?.off, 1.0) }
+    }
+}
+
+/// The promise is kept, or it is refused. Nothing else may come out.
+fn kept_or_refused(text: str) -> str needs { std.tasks.Tasks } {
+    let s = read(text) catch { Unclear { why, .. } => return why }
+    let a = s.solve(s.feels[0]) catch { spring.TooHard { why } => return why }
+    if a.pixels <= s.within && std.f64.is_finite(a.pixels) { "kept" } else { "broken" }
+}
+
+test "small scenes with huge numbers are kept or refused" {
+    provide { std.tasks.PoolTasks } {
+        // Ten parts in one another, each twice as large in the end: 1,024 times.
+        let nested = ""
+        for i in 0..10u64 { nested.push("part .a$i {${if i == 0 { "" } else { " in: .a${i - 1};" }} size: 10px 10px; closed: scale(1); open: scale(2);${if i == 0 { "" } else { " follows: .a${i - 1};" }} }\n") }
+        let said = kept_or_refused("scene .s { size: 400px 300px; open: .on; }\n$nested$SPRING")
+        assert said == "kept" || said == "no curve is that close"
+        assert kept_or_refused("${stage(" within: 1px;")}part .a { size: 10px 10px; origin: 10000px 0px; closed: rotate(0deg); open: rotate(0.01deg); }\n$SPRING") == "kept"
+        assert kept_or_refused("${stage(" within: 0.01px;")}part .a { size: 10px 10px; closed: scale(1); open: scale(2); }\n$SPRING") == "`within` has to be at least 0.05px"
+        assert kept_or_refused("${stage("")}part .a { size: 10px 10px; closed: translateZ(0px); open: translateZ(900px); }\n$SPRING") == "it takes more than 10 seconds to settle"
+    }
+}
+
+test "fifty equal parts in a row, each following the one before, reach as far as the formula says" {
+    let row = ""
+    for i in 0..50u64 { row.push("part .a$i { size: 10px 10px; closed: translateX(0px); open: translateX(100px);${if i == 0 { "" } else { " follows: .a${i - 1};" }} }\n") }
+    let s = read("scene .s { size: 400px 300px; open: .on; }\n${row}opens { pull: 90000; link: 70000; drag: 20; stiff: 0.001; }\n")?
+    let net = s.net(s.feels[0])?
+    assert net.n == 50 && net.ties.len() == 50 + 2 * 49
+    // Springs in a row give way one after the other: 1/pull, and 1/link for each one further.
+    for i in 0..50u64 {
+        let far = net.reach(7.0, [Mix { of: i, share: 1.0 }])
+        let known = std.f64.sqrt(7.0 * (1.0 / 90000.0 + i.to_f64() / 70000.0))
+        assert (far - known).abs() < 1.0e-9 * known
+    }
+}
+
+test "exactly at the limit is still allowed" {
+    // Every place is needed: each point is off the line of its neighbours by more than the room.
+    let zigzag: Vec<f64> = [if i == 0 { 0.0f64 } else if i == 8 { 1.0 } else if i % 2 == 1 { 0.75 } else { 0.25 } for i in 0..9u64]
+    let height: Vec<i64> = [(x * spring.UNIT).round().to_i64() for x in zigzag]
+    assert spring.fewest(zigzag, height, 0.05, 1)?.len() == 9 && spring.beside(zigzag, 0.05, 1, 1.0)?.len() == 9
+    // The last but one lies exactly 0.125 off the line around it. With just that much room it can go.
+    assert spring.fewest(zigzag, height, 0.125, 1)?.len() == 8 && spring.fewest(zigzag, height, 0.1249, 1)?.len() == 9
+    // A line that touches the edge of its room in the middle: 0.25 off, and 0.25 allowed.
+    let touching = [0.0f64, 0.75, 1.0]
+    assert spring.fewest(touching, [0i64, 75_000, 100_000], 0.25, 1)?.len() == 2 && spring.beside(touching, 0.25, 1, 1.0)?.len() == 2
+    assert spring.fewest(touching, [0i64, 75_000, 100_000], 0.2499, 1)?.len() == 3
+    // The laziest spring that still settles does it in the very last moments.
+    let low = 50.0f64
+    let high = 5000.0f64
+    let last: u64 = 0
+    for _ in 0u64..30 {
+        let damping = (low + high) / 2.0
+        let c = spring.Spring { stiffness: 100.0, damping }.curve(0.1) catch { spring.TooHard { .. } => { high = damping; continue } }
+        low = damping
+        last = c.ms
+    }
+    assert last == spring.LONGEST
+}

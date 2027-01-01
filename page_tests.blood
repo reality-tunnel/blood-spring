@@ -1,0 +1,142 @@
+namespace page
+
+const FEEL: scene.Feel = scene.Feel { selector: "", opens: true, pull: 900.0, link: 700.0, drag: 14.0, stiff: 0.002, paces: [] }
+
+test "a page is nested as it is written, and text stays text" {
+    let (html, _) = provide { std.tasks.PoolTasks } {
+        write("T") { p =>
+            p.css("b{color:red}")
+            p.div(".a.b#c") { p =>
+                p.tag("b[title=x \"y\"][hidden]") { p => p.text("1 < 2 & 3") }
+                p.put("i", "4")
+            }
+        }?
+    }
+    assert html.contains("<style>\nb{color:red}\n</style>")
+    assert html.ends_with("<div id=\"c\" class=\"a b\"><b title=\"x &quot;y&quot;\" hidden=\"\">1 &lt; 2 &amp; 3</b><i>4</i></div>\n")
+}
+
+test "no point moves further than its way says, however a part is turned" {
+    let d = Dice { state: 5 }
+    for _ in 0u64..300 {
+        let two: Vec<Pose> = []
+        for _ in 0u64..2 { two.push(Pose { x: d.normal() * 200.0, y: d.normal() * 200.0, z: (d.normal() * 400.0).clamp(-700.0, 700.0), turn_y: d.normal() * 90.0, turn_x: d.normal() * 90.0, turn: d.normal() * 90.0, wide: d.next() * 1.5, high: d.next() * 1.5 }) }
+        let a = two[0]
+        let b = two[1]
+        let way = a.way(b, 100.0, 1300.0, 0.2)
+        let before = (0.0f64, 0.0f64)
+        for k in 0u64..141 {
+            let u = k.to_f64() / 100.0 - 0.2
+            let m = Pose { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, z: a.z + (b.z - a.z) * u, turn_y: a.turn_y + (b.turn_y - a.turn_y) * u, turn_x: a.turn_x + (b.turn_x - a.turn_x) * u, turn: a.turn + (b.turn - a.turn) * u, wide: a.wide + (b.wide - a.wide) * u, high: a.high + (b.high - a.high) * u }
+            // The corner (80, 60), turned around z, x and y in this order, then moved and seen from the eye.
+            let (sz, cz) = std.f64.sin_cos(m.turn * std.f64.PI / 180.0)
+            let (sx, cx) = std.f64.sin_cos(m.turn_x * std.f64.PI / 180.0)
+            let (sy, cy) = std.f64.sin_cos(m.turn_y * std.f64.PI / 180.0)
+            let x = 80.0 * m.wide * cz - 60.0 * m.high * sz
+            let y = 80.0 * m.wide * sz + 60.0 * m.high * cz
+            let z = y * sx
+            let eye = 1300.0 / (1300.0 - ((z * cy - x * sy) + m.z))
+            let seen = ((x * cy + z * sy + m.x) * eye, (y * cx + m.y) * eye)
+            if k > 0 { assert std.f64.sqrt(square(seen.0 - before.0) + square(seen.1 - before.1)) <= way * 0.01 }
+            before = seen
+        }
+    }
+}
+
+test "a flight keeps its promise and refuses springs that swing too far" {
+    let leader: [Option<u64>; 4] = [.None, .Some(0), .Some(0), .Some(2)]
+    let f = fly(leader, FEEL, [900.0, 400.0, 2000.0, 50.0], 1.0, 0.5)?
+    assert f.pixels <= 1.0 && f.curves.len() == 4 && f.over > 0.05
+    let refused = false
+    let _ = fly(leader, FEEL, [900.0, 400.0, 2000.0, 50.0], 1.0, f.over - 0.01) catch { spring.TooHard { .. } => { refused = true; return } }
+    assert refused
+}
+
+fn little(mut p: Page) {
+    p.swing("go", "There", "Back")
+    p.springs("", "pull: 400; link: 300; drag: 30")
+    p.div(".around") { p => p.scene(".s", size: "90px 90px") { p =>
+        p.part(".a.red", size: "50px 50px", closed: "translateX(0px) rotate(20deg) scale(2)", open: "translateX(40px) rotate(0deg) scale(2)") { p =>
+            p.part("b.b", size: "9px 9px", at: "1px 2px", transform: "rotate(5deg)", style: "color:red") { p => p.text("hi") }
+        }
+    } }
+}
+
+test "a part knows what it is in, and a part that turns freely gets its layers" {
+    let (html, scene) = provide { std.tasks.PoolTasks } { write("T", little)? }
+    assert scene.contains("part .a { size: 50px 50px; closed: translateX(0px) rotate(20deg) scale(2); open: translateX(40px) rotate(0deg) scale(2); }")
+    assert scene.contains("part .b { in: .a; at: 1px 2px; size: 9px 9px; transform: rotate(5deg); }")
+    // Two functions move: three layers each, and one element serves both where they meet.
+    assert html.contains("<div class=\"a-1\"><div class=\"a-2\"><div class=\"a-3\"><div class=\"a-4\"><div class=\"a red\"><b class=\"b\" style=\"color:red\">hi</b></div></div></div></div></div>")
+    assert html.contains(".a-1:is") == false && html.contains("transform: translateX(0px) ; transition: transform var(--close-time)")
+    // The layers of the second function go backwards: the last element is the first layer again.
+    assert html.contains("\n:root:has(#go-1:checked,#go-2:checked,#go-3:checked) .a { ") && html.contains("\n:root:has(#go-3:checked,#go-4:checked,#go-5:checked) .a-3 { ")
+    // The layer that closes goes the other way, and only the first has the start.
+    assert html.contains("transform: translateX(-40px) ; transition: transform var(--close-time)")
+    assert html.contains("transform: translateX(0px) rotate(20deg) ;")
+    assert html.contains("transform: rotate(20deg) ;") && html.contains("transform: rotate(-20deg) scale(2) ;")
+}
+
+test "what can't be is said, with the place" {
+    let why = ""
+    let between = ""
+    provide { std.tasks.PoolTasks } {
+        let _ = write("T") { p => p.toggle("go", "a", "b"); p.springs("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px", closed: "scale(1)", open: "scale(2)") { p => } } } catch { Broken { why: w } => { why = w; ("", "") }, spring.TooHard { .. } => ("", "") }
+    }
+    assert why.contains("`size` takes two lengths") && why.contains("part .x")
+    provide { std.tasks.PoolTasks } {
+        let _ = write("T") { p => p.swing("go", "a", "b"); p.springs("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px", closed: "scale(1) rotate(3deg)", open: "scale(2) rotate(3deg)") { p => } } } catch { Broken { why: w } => { why = w; ("", "") }, spring.TooHard { .. } => ("", "") }
+    }
+    provide { std.tasks.PoolTasks } {
+        let _ = write("T") { p => p.toggle("go", "a", "b"); p.opens("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px") { p => p.div(".in") { p => p.part(".y", size: "9px 9px") { _ => } } } } } catch { Broken { why: w } => { between = w; ("", "") }, spring.TooHard { .. } => ("", "") }
+    }
+    assert between == ".y is in a plain element. A part has to be directly in the scene or in another part"
+    provide { std.tasks.PoolTasks } {
+        let _ = write("T") { p => p.swing("go", "a", "b"); p.opens("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px", closed: "scale(1)", open: "scale(2)") { _ => } } } catch { Broken { why: w } => { between = w; ("", "") }, spring.TooHard { .. } => ("", "") }
+    }
+    assert between.contains("it needs p.closes")
+    assert why.contains("the scale of `.x` has to come last")
+}
+
+test "previous is the part before, or the one around, and only if it has a spring" {
+    let (_, scene) = provide { std.tasks.PoolTasks } {
+        write("T") { p =>
+            p.toggle("go", "a", "b")
+            p.springs("", "pull: 400; link: 300; drag: 30")
+            p.scene(".s", size: "90px 90px") { p =>
+                p.part(".still", size: "9px 9px", transform: "rotate(3deg)") { p =>
+                    p.part(".a", size: "9px 9px", closed: "scale(1)", open: "scale(2)", follows: "previous") { p =>
+                        p.part(".b", size: "9px 9px", closed: "scale(1)", open: "scale(2)", follows: "previous") { _ => }
+                        p.part(".between", size: "9px 9px", transform: "scale(2)") { _ => }
+                        p.part(".c", size: "9px 9px", closed: "scale(1)", open: "scale(2)", follows: "previous .a") { _ => }
+                    }
+                    p.part(".goes", size: "9px 9px", closed: "scale(1)", open: "scale(2)", with: ".a .b") { p =>
+                        p.part(".d", size: "9px 9px", closed: "scale(1)", open: "scale(2)", follows: "previous") { _ => }
+                    }
+                    p.part(".stays", size: "9px 9px", closed: "scale(1)", open: "scale(1.0)", follows: "previous") { _ => }
+                    p.part(".e", size: "9px 9px", closed: "scale(1)", open: "scale(2)", follows: "previous") { _ => }
+                }
+            }
+        }?
+    }
+    // Who follows whom, in the order of the page. `.a` and `.d` are pulled themselves.
+    let found = ""
+    for line in scene.lines() {
+        let at = line.find("follows: ") catch { NotFound => continue }
+        let name = line.split(" ")[1].clone()
+        let rest = line[at + 9..line.len()].clone()
+        let end = rest.find(";") catch { NotFound => 0 }
+        found.push("$name ${rest[0..end]}|")
+    }
+    assert found == ".b .a|.c .b .a|.stays .a|.e .stays|"
+}
+
+test "an image is one SVG with the page in it" {
+    let svg = image("a \"b\"", 90, 60, "<rect/>") { p => p.css("b { content: '<' }"); p.put("p.x", "1 < 2") }?
+    assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90 60\"") && svg.contains("aria-label=\"a &quot;b&quot;\"")
+    assert svg.contains("<![CDATA[\nb { content: '<' }\n]]>") && svg.contains("<rect/><foreignObject") && svg.contains("<p class=\"x\">1 &lt; 2</p></div></foreignObject></svg>")
+}
+
+test "a choice can have any text" {
+    assert plain("Very calm") == "very-calm" && plain("x2!") == "x2-" && chosen("Very calm") == ".very-calm, :root:has(#very-calm:checked)" && chosen("") == ":root"
+}

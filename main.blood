@@ -1,0 +1,26 @@
+namespace spring
+
+struct Named { name: str, spring: Spring }
+
+/// How far the thing moves, and how far off it may ever be.
+const PIXELS: f64 = 300.0
+const OFF: f64 = 0.5
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let all: Vec<Named> = [
+        Named { name: "pop", spring: Spring { stiffness: 225.0, damping: 15.0 } },
+        Named { name: "wobble", spring: Spring { stiffness: 180.0, damping: 6.0 } },
+        Named { name: "glide", spring: Spring { stiffness: 170.0, damping: 26.0 } },
+        Named { name: "flick", spring: Spring { stiffness: 225.0, damping: 20.0, speed: 12.0 } },
+    ]
+    let out = ":root {\n"
+    for n in all {
+        let c = n.spring.curve(OFF / PIXELS) catch { TooHard { why } => { std.sys.Stdio.eprintln("${n.name}: $why"); return 1 } }
+        let milli = (c.error * PIXELS * 1000.0).ceil().to_i64()
+        out.push("  /* ${n.name}: ${c.points.len()} points, never more than ${decimal(milli, 3)}px off over 300px */\n")
+        out.push("  --${n.name}: ${c.css()};\n  --${n.name}-time: ${c.ms}ms;\n")
+    }
+    out.push("}\n")
+    std.sys.Stdio.write_out(out) catch { std.sys.IoError { .. } => return 1 }
+    0
+}
