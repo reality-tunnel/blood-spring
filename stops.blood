@@ -25,13 +25,19 @@ pub fn Page.stops(mut p: Page, name: str, n: u64) {
     if n < 2 || p.turning != "" { p.wrong = "$name: it takes two stops, and one set of them on a page"; return }
     p.turning = name.clone()
     p.stations = n
-    for t in 0..TURNS { for s in 0..n { p.body.push("<input type=radio name=$name id=$name-$t-$s class=\"stop turn-$t\"${if t == 0 && s == 0 { " checked" } else { "" }}>") } }
+    // Stop by stop, so that an arrow key finds the next stop.
+    for s in 0..n { for t in 0..TURNS { p.body.push("<input type=radio name=$name id=$name-$t-$s class=\"stop turn-$t at-$s\"${if t == 0 && s == 0 { " checked" } else { "" }}>") } }
     p.css("input.stop{position:absolute;opacity:0;pointer-events:none}")
     for t in 0..TURNS {
         p.css("@property --goal$t{syntax:\"<number>\";inherits:true;initial-value:${if t == 0 { "0" } else { WAITING }}}@property --gone$t{syntax:\"<number>\";inherits:false;initial-value:1}")
         p.css("${turn(t)}{transition:${page.join(TURNS, ",") { k => "--goal$k 0s${if k == t { "" } else { " 1000000s" }}" }};${page.join(TURNS - 1, ";") { k => "--goal${if k < t { k } else { k + 1 }}:$WAITING" }}}")
         for s in 0..n { p.css(":root:has(#$name-$t-$s:checked){--goal$t:$s}") }
-        p.css(":root:not(:has(.turn-$t:checked)) .to-${(t + 1) % TURNS}{display:none}")
+        let next = (t + 1) % TURNS
+        p.css(":root:not(:has(.turn-$t:checked)) .to-$next{display:none}")
+        // Arrow keys skip what isn't there. So only the buttons of the next turn are, and not the one for the
+        // stop where we are, or a key would change the goal without starting a spring.
+        p.css("${turn(t)} input.stop:not(.turn-$next,:checked){display:none}")
+        for s in 0..n { p.css(":root:has(#$name-$t-$s:checked) #$name-$next-$s{display:none}") }
     }
 }
 
@@ -41,6 +47,8 @@ fn turn(t: u64) -> str { ":root:has(.turn-$t:checked)" }
 pub fn Page.stop(mut p: Page, s: u64, text: str) {
     if s >= p.stations { p.wrong = "there is no stop $s"; return }
     for t in 0..TURNS { p.body.push("<label for=${p.turning}-$t-$s class=\"to-$t\">${escaped(text)}</label>") }
+    // The buttons can't be seen, so the label shows who uses the keys where they are.
+    p.css(":root:has(input.at-$s:checked:focus-visible) label[for$=\"-$s\"][for^=\"${p.turning}-\"]{outline:3px solid;outline-offset:-7px}")
 }
 
 /// What moves between the stops, all on one net of springs, `"pull: 300; link: 900; drag: 20"`. On the way

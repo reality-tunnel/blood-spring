@@ -133,11 +133,17 @@ form:has(.switch:focus-visible) label.switch { outline: 3px solid #fff; outline-
 @media (max-width: 719px) { .scene { zoom: .5 } }
 
 :root:not(:has(#open-0:checked)) .after-0{display:none}
+:root:has(#open-0:checked) input[name=open]:not(#open-0,#open-1){display:none}
 :root:not(:has(#open-1:checked)) .after-1{display:none}
+:root:has(#open-1:checked) input[name=open]:not(#open-1,#open-2){display:none}
 :root:not(:has(#open-2:checked)) .after-2{display:none}
+:root:has(#open-2:checked) input[name=open]:not(#open-2,#open-3){display:none}
 :root:not(:has(#open-3:checked)) .after-3{display:none}
+:root:has(#open-3:checked) input[name=open]:not(#open-3,#open-4){display:none}
 :root:not(:has(#open-4:checked)) .after-4{display:none}
+:root:has(#open-4:checked) input[name=open]:not(#open-4,#open-5){display:none}
 :root:not(:has(#open-5:checked)) .after-5{display:none}
+:root:has(#open-5:checked) input[name=open]:not(#open-5,#open-0){display:none}
 input.switch{position:absolute;opacity:0;pointer-events:none}
 </style>
 <form><input type=radio name=open id=open-0 class=switch checked><input type=radio name=open id=open-1 class=switch><input type=radio name=open id=open-2 class=switch><input type=radio name=open id=open-3 class=switch><input type=radio name=open id=open-4 class=switch><input type=radio name=open id=open-5 class=switch><label for=open-1 class="switch after-0">Show the hand</label><label for=open-2 class="switch after-1">Stack them up</label><label for=open-3 class="switch after-2">Show the hand</label><label for=open-4 class="switch after-3">Stack them up</label><label for=open-5 class="switch after-4">Show the hand</label><label for=open-0 class="switch after-5">Stack them up</label><label><input type=radio name=feel id=calm checked>Calm</label> <label><input type=radio name=feel id=feral>Feral</label> </form><div class="scene"><div class="table"><div class="deck-way-1"><div class="deck-way-2"><div class="deck-way"><div class="deck-1"><div class="deck-2"><div class="deck"><div class="c0-1"><div class="c0-2"><div class="c0 card"><b><s>8 ♠</s><u>♠</u><s>8 ♠</s></b><i></i></div></div></div><div class="c1-1"><div class="c1-2"><div class="c1 card"><b><s>9 ♠</s><u>♠</u><s>9 ♠</s></b><i></i></div></div></div><div class="c2-1"><div class="c2-2"><div class="c2 card"><b><s>10 ♠</s><u>♠</u><s>10 ♠</s></b><i></i></div></div></div><div class="c3-1"><div class="c3-2"><div class="c3 card"><b><s>J ♠</s><u>♠</u><s>J ♠</s></b><i></i></div></div></div><div class="c4-1"><div class="c4-2"><div class="c4 card"><b><s>Q ♠</s><u>♠</u><s>Q ♠</s></b><i></i></div></div></div><div class="c5-1"><div class="c5-2"><div class="c5 card"><b><s>K ♠</s><u>♠</u><s>K ♠</s></b><i></i></div></div></div><div class="c6-1"><div class="c6-2"><div class="c6 card"><b><s>A ♠</s><u>♠</u><s>A ♠</s></b><i></i></div></div></div></div></div></div></div></div></div></div></div>

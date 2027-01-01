@@ -21,7 +21,7 @@ blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/bl
 Make me a web page with https://github.com/reality-tunnel/blood-spring
 It turns Blood into one HTML file without JavaScript, and everything in it moves on real springs, in CSS.
 
-Clone it. You need Blood 0.0.28 (https://github.com/anomalyco/blood) and just.
+Clone it. You need Blood 0.0.30 (https://github.com/anomalyco/blood) and just.
 The comments are the docs. Start with page.blood, then what you need:
   time.blood    what happens by itself, and any motion you can calculate
   stops.blood   carousels, tabs, dials
