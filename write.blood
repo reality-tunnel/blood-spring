@@ -3,7 +3,7 @@ namespace scene
 
 fn px(x: f64) -> str { "${spring.decimal((x * 1000.0).round().to_i64(), 3)}px" }
 
-fn Answer.css(a: Answer, s: Scene, f: Feel) -> str {
+fn Answer.css(a: Answer, s: Scene, f: Feel) -> str fails { spring.TooHard } {
     let way = if f.opens { "open" } else { "close" }
     let body = ""
     let points: u64 = 0
@@ -22,6 +22,9 @@ fn Answer.css(a: Answer, s: Scene, f: Feel) -> str {
         all.push(", ${p.selector}")
         times.push("${p.selector} { --$way-time: ${p.ms}ms; }\n")
     }
+    let (tints, paces) = s.tints(f, a.ms)?
+    body.push(tints)
+    times.push(paces)
     "$all { /* $points points, no corner ever more than ${proven}px off */\n  --$way-time: ${a.ms}ms;\n$body}\n$times"
 }
 
@@ -51,8 +54,8 @@ fn Scene.rules(s: Scene) -> str {
         out.push(" transform-origin: ${px(p.origin.0)} ${px(p.origin.1)}; transform: ${p.closed};")
         if s.deep(i) { out.push(" transform-style: preserve-3d;") }
         if p.moves() && !s.freely {
-            out.push(" transition: transform var(--close-time) var(--close-${p.name}); }\n")
-            out.push("${s.when} .${p.name} { transform: ${p.open}; transition: transform var(--open-time) var(--open-${p.name}); }\n")
+            out.push(" ${p.timing("close")} }\n")
+            out.push("${s.when} .${p.name} { transform: ${p.open}; ${p.timing("open")} }\n")
             still.push(".${p.name}, ${s.when} .${p.name}")
         } else { out.push(" }\n") }
     }
@@ -139,26 +142,34 @@ fn Part.turns(p: Part) -> Vec<Turn> {
     out
 }
 
+/// The name of its `swing`, as in `#open-1`.
+fn Scene.swing_name(s: Scene) -> str {
+    let id = s.when.replace(":root:has(#", "")
+    id[0..(id.find("-1:") catch { NotFound => 0 })].clone()
+}
+
 /// Rules for a scene that can be turned around at any time. `#open-0` to `#open-5` are its states.
 fn Scene.free_rules(s: Scene) -> str {
-    let id = s.when.replace(":root:has(#", "")
-    let id = id[0..(id.find("-1:") catch { NotFound => 0 })].clone()
+    let id = s.swing_name()
     let out = ""
     let still = ""
     for i in 0..s.parts.len() {
         let p = s.parts[i]
         if !p.moves() { continue }
+        // Only the innermost element has the colour.
+        let plain = Part { paint: [], ..p.clone() }
         let turns = p.turns()
         for k in 0..turns.len() {
             let t = turns[k]
+            let own = if k + 1 == turns.len() { p.clone() } else { plain.clone() }
             let name = if k + 1 == turns.len() { p.name.clone() } else { "${p.name}-${k + 1}" }
             let (x, y): (f64, f64) = if k == 0 { p.at } else { (0.0, 0.0) }
             // The way that leads to a layer's state is an opening or a closing one.
-            let (to_off, to_on) = if t.layer == 1 { ("open", "close") } else { ("close", "open") }
+            let (when, to_off, to_on) = s.layer(id, t.layer)
             out.push(".$name { position: absolute; left: ${px(x)}; top: ${px(y)}; width: ${px(p.size.0)}; height: ${px(p.size.1)}; transform-origin: ${px(p.origin.0)} ${px(p.origin.1)};")
             if s.deep(i) || p.leaves_its_plane() { out.push(" transform-style: preserve-3d;") }
-            out.push(" transform: ${t.off}; transition: transform var(--$to_off-time) var(--$to_off-${p.name}); }\n")
-            out.push(":root:has(#$id-${t.layer + 1}:checked,#$id-${t.layer + 2}:checked,#$id-${t.layer + 3}:checked) .$name { transform: ${t.on}; transition: transform var(--$to_on-time) var(--$to_on-${p.name}); }\n")
+            out.push(" transform: ${t.off}; ${own.timing(to_off)} }\n")
+            out.push("$when .$name { transform: ${t.on}; ${own.timing(to_on)} }\n")
             still.push("${if still == "" { "" } else { "," }}.$name")
         }
     }
@@ -175,8 +186,9 @@ pub fn compile(text: str) -> str needs { std.tasks.Tasks } fails { Unclear, spri
     let out = ""
     for f in s.feels {
         let a = (if f.opens { s } else { back }).solve(f) catch { spring.TooHard { why } => fail spring.TooHard { why: "${f.selector}: $why" } }
-        out.push(a.css(s, f))
+        out.push(a.css(s, f)?)
     }
+    out.push(s.paint_rules(s.swing_name()))
     out.push(s.rules())
     out
 }

@@ -281,7 +281,7 @@ test "a spring that is stopped as it swings through the goal is not at rest" {
 test "the same motion in another time needs no curves of its own" {
     let s = read("$HEAD$MIXED${FEEL}opens .fast, .faster { like: :root; time: 300ms; }\ncloses { pull: 9; drag: 9; }\ncloses .slow { time: 2000ms; like: :root; }")?
     assert s.feels.len() == 2 && s.feels[0].paces.len() == 1 && s.feels[1].paces[0].ms == 2000
-    let css = Answer { ms: 700, parts: 1, curves: [], pixels: 0.5 }.css(Scene { parts: [], ..s.clone() }, s.feels[0])
+    let css = Answer { ms: 700, parts: 1, curves: [], pixels: 0.5 }.css(Scene { parts: [], ..s.clone() }, s.feels[0])?
     assert css.starts_with(":root, .fast, .faster { /* 0 points")
     assert css.ends_with("--open-time: 700ms;\n}\n.fast, .faster { --open-time: 300ms; }\n")
     // f times as fast: springs f^2 as strong, f times the drag, and stiff / f give the same places.

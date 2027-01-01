@@ -1,0 +1,66 @@
+/// Curves for springs of a net that don't have to be seen together: each has a promise of its own.
+namespace scene
+
+/// `errors[i]` is proven, as a part of the way. No curve swings further than `over` past either end.
+struct Track { ms: u64, curves: Vec<str>, errors: Vec<f64>, over: f64 }
+
+/// One curve for each mix of springs, never further than `rooms[i]` of the way from the real motion.
+fn Net.track(net: Net, mixes: [Vec<Mix>], rooms: [f64]) -> Track fails { spring.TooHard } {
+    let n = mixes.len()
+    let x = net.begin()
+    let ms: u64 = 0
+    loop {
+        let e = net.energy(x)
+        let calm = true
+        for i in 0..n { if net.reach(e, mixes[i]) > rooms[i] / 3.0 { calm = false } }
+        if calm { break }
+        x = net.after(x, 0.001)
+        ms += 1
+        if ms > spring.LONGEST { fail spring.TooHard { why: "it takes more than 10 seconds to settle" } }
+    }
+    let parts: u64 = 10_000
+    let h = ms.to_f64() / 1000.0 / parts.to_f64()
+    let real: Vec<Vec<f64>> = Vec.filled(n, [])
+    let between: Vec<f64> = Vec.filled(n, 0.0)
+    x = net.begin()
+    let rest = 0.0f64
+    for _ in 0..parts + 1 {
+        rest = net.energy(x)
+        let now = net.now(x)
+        for i in 0..n {
+            let left = 0.0f64
+            let bend = 0.0f64
+            for m in mixes[i] {
+                left += m.share * x[m.of]
+                bend += m.share * (now.bends[m.of].abs() + h * (now.jolts[m.of].abs() + h * now.fourth[m.of]))
+            }
+            real[i].push(1.0 - left)
+            // Between two moments the motion leaves its chord by h^2 / 8 of its bend at most.
+            between[i] = std.f64.max(between[i], h * h / 8.0 * bend)
+        }
+        x = net.after(x, h)
+    }
+    let t = Track { ms, curves: [], errors: [], over: 0.0 }
+    for i in 0..n {
+        let goal = real[i].clone()
+        goal[parts] = 1.0
+        // Every fourth moment is quicker, but a stiff spring may need them all.
+        let room = rooms[i] - between[i] - 1.0 / spring.UNIT
+        let points = spring.beside(goal, room, 4, 1.0) catch { spring.TooHard { .. } => spring.beside(goal, room, 1, 1.0)? }
+        // The proof, from the points as printed.
+        let worst = net.reach(rest, mixes[i])
+        for k in 1..points.len() {
+            let p = points[k - 1]
+            let q = points[k]
+            for at in p.at..q.at + 1 {
+                let line = (p.height.to_f64() + (q.height - p.height).to_f64() * (at - p.at).to_f64() / (q.at - p.at).to_f64()) / spring.UNIT
+                worst = std.f64.max(worst, (line - real[i][at]).abs() + between[i])
+                t.over = std.f64.max(t.over, std.f64.max(line - 1.0, -line))
+            }
+        }
+        if !(worst <= rooms[i]) { fail spring.TooHard { why: "no curve is that close" } }
+        t.errors.push(worst)
+        t.curves.push(spring.Curve { ms, parts, points, error: worst }.css())
+    }
+    t
+}

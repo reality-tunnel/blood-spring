@@ -38,7 +38,7 @@ fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks 
             let end = mind.letters.len()
             let count = std.num.parse_u64(args[1])?
             let warm = std.num.parse_f64(args[2])?
-            let say = std.tasks.par_map_dynamic([i for i in 0..count], 1, |i: u64| -> str { "fn ${learn.told(mind.letters, gpt.speak(mind.shape, mind.p, end, end, warm, page.Dice { state: i + 1 }))}\n" })
+            let say = std.tasks.par_map_dynamic([i for i in 0..count], 1, |i: u64| -> str { "${if args[0].ends_with("dream.txt") { "fn " } else { "" }}${learn.told(mind.letters, gpt.speak(mind.shape, mind.p, end, end, warm, page.Dice { state: i + 1 }))}\n" })
             for line in say { std.sys.Stdio.write_out(line)? }
             return 0
         }

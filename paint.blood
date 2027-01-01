@@ -1,0 +1,89 @@
+/// Colours on the springs of a scene.
+///
+/// The browser moves a number on the element from 0 to 1, along the curve of its spring, and the colour
+/// is worked out from it. With three numbers, for a scene that turns freely, their colours add up as
+/// the layers of a transform do.
+namespace scene
+
+/// `property` goes from one colour to another along with the part.
+struct Paint { property: str, closed: color.Color, open: color.Color, by_hue: bool }
+
+/// No colour is ever further than this from where its spring has it: half of what one can see.
+const TINT: f64 = 0.01
+
+/// `background #7d1420 -> #f6b73c by hue, color #fff -> #16060a`
+fn paints(text: str, line: u64) -> Vec<Paint> fails { Unclear } {
+    let out: Vec<Paint> = []
+    for one in text.split(",") {
+        let t = one.trim().clone()
+        let by_hue = t.ends_with(" by hue")
+        if by_hue { t = t[0..t.len() - 7].trim().clone() }
+        let gap = t.find(" ") catch { NotFound => fail Unclear { line, why: "`$t` has to be like `background #7d1420 -> #f6b73c`" } }
+        let arrow = t.find("->") catch { NotFound => fail Unclear { line, why: "`$t` has no `->` between its two colours" } }
+        if arrow < gap || t.starts_with("#") { fail Unclear { line, why: "`$t` has to start with a property, like `background`" } }
+        let ends: Vec<color.Color> = []
+        for side in [t[gap..arrow].clone(), t[arrow + 2..t.len()].clone()] { ends.push(color.of(side) catch { color.Unknown { why } => fail Unclear { line, why } }) }
+        out.push(Paint { property: t[0..gap].clone(), closed: ends[0], open: ends[1], by_hue })
+    }
+    out
+}
+
+fn Part.painted(p: Part) -> bool { !p.paint.is_empty() }
+
+fn Scene.painted(s: Scene) -> Vec<u64> { [i for i in 0..s.parts.len() if s.parts[i].painted()] }
+
+/// The curves of the colours for one feel, as variables. They take their own time to settle.
+fn Scene.tints(s: Scene, f: Feel, ms: u64) -> (str, str) fails { spring.TooHard } {
+    let all = s.painted()
+    if all.is_empty() { return ("", "") }
+    let way = if f.opens { "open" } else { "close" }
+    let rooms: Vec<f64> = []
+    for i in all {
+        let far = 0.000001f64
+        for p in s.parts[i].paint { far = std.f64.max(far, p.closed.way(p.open, p.by_hue)) }
+        // Three numbers can be under way at once. The last digit of each colour is rounded.
+        rooms.push(std.f64.min((TINT - 0.0001) / far / (if s.freely { 3.0 } else { 1.0 }), 0.3))
+    }
+    let t = s.net(f)?.track([s.parts[i].mix.clone() for i in all], rooms)?
+    let out = "  --$way-tint: ${t.ms}ms;\n"
+    for k in 0..all.len() { out.push("  --$way-${s.parts[all[k]].name}-tint: ${t.curves[k]};\n") }
+    let times = ""
+    for p in f.paces { times.push("${p.selector} { --$way-tint: ${if ms == 0 { p.ms } else { (p.ms * t.ms + ms / 2) / ms }}ms; }\n") }
+    (out, times)
+}
+
+/// How a part's transform moves, `way` being open or close. If it has a colour too, the one
+/// `transition` it can have is written with that.
+fn Part.timing(p: Part, way: str) -> str {
+    let it = "var(--$way-time) var(--$way-${p.name})"
+    if p.painted() { "--w0: $it;" } else { "transition: transform $it;" }
+}
+
+/// `layer` from 0 on: where it is on, and which way leads there and back.
+fn Scene.layer(s: Scene, id: str, layer: u64) -> (str, str, str) {
+    if !s.freely { return (s.when.clone(), "close", "open") }
+    let (to_off, to_on) = if layer == 1 { ("open", "close") } else { ("close", "open") }
+    (":root:has(#$id-${layer + 1}:checked,#$id-${layer + 2}:checked,#$id-${layer + 3}:checked)", to_off, to_on)
+}
+
+fn Scene.paint_rules(s: Scene, id: str) -> str {
+    let all = s.painted()
+    if all.is_empty() { return "" }
+    let layers: u64 = if s.freely { 3 } else { 1 }
+    let share = if s.freely { "(var(--u1) - var(--u2) + var(--u3))" } else { "var(--u1)" }
+    let out = page.join(layers, "") { k => "@property --u${k + 1}{syntax:\"<number>\";inherits:false;initial-value:0}\n" }
+    let still = ""
+    for i in all {
+        let p = s.parts[i]
+        out.push(".${p.name} {")
+        for c in p.paint { out.push(" ${c.property}: ${if c.by_hue { c.closed.turning(c.open, share) } else { c.closed.towards(c.open, share) }};") }
+        for k in 0..layers { let (_, off, _) = s.layer(id, k); out.push(" --w${k + 1}: var(--$off-tint) var(--$off-${p.name}-tint);") }
+        out.push(" transition: transform var(--w0, 0s), ${page.join(layers, ", ") { k => "--u${k + 1} var(--w${k + 1})" }}; }\n")
+        for k in 0..layers {
+            let (when, _, on) = s.layer(id, k)
+            out.push("$when .${p.name} { --u${k + 1}: 1; --w${k + 1}: var(--$on-tint) var(--$on-${p.name}-tint); }\n")
+        }
+        still.push("${if still == "" { "" } else { "," }}.${p.name}")
+    }
+    "$out@media (prefers-reduced-motion: reduce) { :root :is($still) { transition: none !important; } }\n"
+}

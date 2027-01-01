@@ -1,0 +1,122 @@
+/// CSS that writes CSS: you press the first letters of a declaration, and the GPT in the style sheet
+/// finishes it.
+///
+/// A key is the label of a radio button, and each place of the line has a keyboard of its own. It sits
+/// in the very element that works out that letter, so its keys know how likely the model thinks they are.
+namespace finish
+
+/// How many letters can be typed.
+const KEYS: u64 = 18
+/// Its best guess, and as many others.
+const OTHERS: u64 = 8
+
+const ROWS: [str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "-: #("]
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            let mind = dream.remember(std.sys.Fs.read_text("gpt/css.txt")?)?
+            let (html, _) = draw(mind)?
+            std.sys.Stdio.write_out(html)?
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("usage: finish > demo/finish.html"); 1 } }
+    }
+}
+
+/// One key: pressed, it is letter `sign` at place `at`.
+fn key(mut p: page.Page, m: dream.Mind, at: u64, sign: str) {
+    let i = m.letters.find(sign) catch { NotFound => { p.wrong = "the model doesn't know `$sign`"; return } }
+    p.html("<label${if sign == " " { " class=wide" } else { "" }} style=\"--p:var(--p$i)\"><input type=radio name=at$at value=$i>${if sign == " " { "space" } else { sign.clone() }}</label>")
+}
+
+fn keyboard(mut p: page.Page, m: dream.Mind, at: u64) {
+    p.tag("span.keys") { p =>
+        // Nothing typed here yet.
+        p.html("<input type=radio name=at$at id=none$at value=none checked>")
+        for r in 0..ROWS.len() {
+            p.tag("span") { p =>
+                if at < KEYS { for k in 0..ROWS[r].len() { key(mut p, m, at, ROWS[r][k..k + 1].clone()) } }
+                if r == 3 { p.html(if at > 0 { "<label class=back for=none${at - 1} title=Delete>⌫</label>" } else { "<label class=back>⌫</label>" }) }
+            }
+        }
+    }
+}
+
+fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
+    let end = m.letters.len()
+    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "", listens: true }
+    b.think()
+    b.name("all", false)
+    let keys = page.join(ROWS.len(), "") { r => ROWS[r].clone() }
+    let signs = [i for i in 0..end if keys.contains(m.letters[i..i + 1])]
+    page.write("CSS that writes CSS") { p =>
+        p.icon(dream.ICON, "icon.png")
+        p.share("Press a few letters and this style sheet finishes your CSS. There's a GPT in it. Not a drop of JavaScript.", "${dream.SITE}finish.html", "${dream.SITE}share.jpg")
+        p.css("/* ${m.p.len()} numbers, trained in Blood on open-source style sheets. No script: this style sheet thinks, in CSS, about CSS. */")
+        p.css(LOOK)
+        // Long functions go on in a second line, after a real space.
+        p.css(m.alphabet().replace("\"\\a0\"", "\" \""))
+        p.css(b.names)
+        p.css(b.css)
+        p.css(".line{${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }};--go:1}")
+        for i in signs {
+            p.css("@property --p$i{syntax:\"<number>\";inherits:true;initial-value:0}b:has(>.keys [value=\"$i\"]:checked){--typed:$i}")
+        }
+        // How likely each letter is: what the element around has worked out, as shares of one.
+        p.css(".keys{${page.join(end + 1, ";") { i => "--t$i:inherit" }};--top:max(${page.join(end + 1, ",") { i => "var(--t$i)" }});--all:calc(${page.join(end + 1, " + ") { i => "exp(var(--t$i) - var(--top))" }});${page.join(signs.len(), ";") { k => "--p${signs[k]}:calc(exp(var(--t${signs[k]}) - var(--top))/var(--all))" }}}")
+        for k in 1..OTHERS { p.css("form:has(#other$k:checked) .line{--warm:.7;--seed:${k * 7}}") }
+        for k in 0..OTHERS { p.css("form:not(:has(#other$k:checked)) .next$k{display:none}") }
+        p.tag("form") { p =>
+            for k in 0..OTHERS { p.html("<input type=radio name=other id=other$k${if k == 0 { " checked" } else { "" }}>") }
+            p.put("h1", "Type CSS. CSS finishes it.")
+            p.tag("p.line") { p =>
+                for t in 0..m.shape.places {
+                    p.html("<i class=\"p$t\"><b>")
+                    if t <= KEYS { keyboard(mut p, m, t) }
+                }
+                for _ in 0..m.shape.places { p.html("</b></i>") }
+            }
+            p.div(".below") { p =>
+                for k in 0..OTHERS { p.html("<label class=next$k for=other${(k + 1) % OTHERS}>Another</label>") }
+                p.html("<button type=reset>Clear</button>")
+            }
+            p.tag("p.more") { p =>
+                p.text("A GPT lives in this page's style sheet. It learned from 28 CSS libraries, and the keys glow with what it expects next. There's no JavaScript in here. ")
+                p.put("a[href=https://github.com/reality-tunnel/blood-spring]", "How it works")
+            }
+        }
+    }?
+}
+
+/// A place shows its keyboard if nothing is typed there, but in all places before.
+const LOOK: str = "
+:root { color-scheme: dark; background: #16060a; color: #f3e9d8; --mono: ui-monospace, SFMono-Regular, Menlo, monospace }
+body { margin: 0 }
+form { position: relative; display: grid; justify-items: center; align-content: center; min-height: 100svh; box-sizing: border-box; padding: 24px max(8px, 2vw); overflow: hidden; font: 16px/1.4 ui-sans-serif, system-ui, sans-serif }
+h1 { margin: 0 0 32px; font: 600 clamp(22px, 4vw, 34px)/1.2 ui-sans-serif, system-ui, sans-serif; text-align: center; text-wrap: balance }
+.line { position: relative; box-sizing: border-box; width: 100%; max-width: 704px; margin: 0; height: calc(3em + 336px); font: clamp(19px, 3vw, 32px)/1.5 var(--mono); white-space: pre-wrap; --warm: 0; --seed: 1 }
+i, b { font: inherit }
+/* What it adds is red, and the redder the less sure it is. */
+b { counter-reset: sign var(--sign); color: color-mix(in srgb, #8f2b22, #ff9c8a calc(100% * var(--sure))) }
+b::before { content: counter(sign, letters) }
+b:has(> .keys :checked:not([value=none])) { color: #fff }
+.keys { display: none }
+.p0 > b:has(> .keys > [value=none]:checked) > .keys, b:has(> .keys :checked:not([value=none])) > i > b:has(> .keys > [value=none]:checked) > .keys { display: grid }
+.p0 > b:has(> .keys > [value=none]:checked)::before, b:has(> .keys :checked:not([value=none])) > i > b:has(> .keys > [value=none]:checked)::before { box-shadow: -2px 0 #fff; animation: caret 1.1s step-end infinite }
+@keyframes caret { 50% { box-shadow: -2px 0 #fff0 } }
+.keys { position: absolute; left: 0; right: 0; bottom: 0; grid-template-rows: repeat(5, 54px); justify-content: stretch; gap: 8px; font: 22px/1 var(--mono); color: #f3e9d8 }
+.keys > span { display: flex; justify-content: center; gap: min(6px, 1vw) }
+label, button { display: grid; place-items: center; box-sizing: border-box; cursor: pointer; border: 0; border-radius: 6px; color: inherit; font: inherit; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.keys label { flex: 0 1 65px; height: 54px; background: color-mix(in oklab, #ff3b2b calc(100% * sqrt(var(--p, 0))), #35161b) }
+.keys .wide { flex-basis: 278px; font-size: 17px }
+.keys .back { flex-basis: 101px; background: #4b2228 }
+label:active, button:active { filter: brightness(1.6) }
+.below { display: flex; gap: 8px; margin: 20px 0 0 }
+.below label, .below button { height: 44px; padding: 0 20px; background: #f3e9d8; color: #2a1a17; font: 600 16px/1 ui-sans-serif, system-ui, sans-serif }
+.below button { background: #4b2228; color: #f3e9d8 }
+label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px }
+input { position: absolute; opacity: 0; pointer-events: none }
+.more { max-width: 46ch; margin: 28px 16px 0; text-align: center; color: #c9a99f }
+.more a { color: #ff8d7a; text-underline-offset: 3px }
+@media (prefers-reduced-motion: reduce) { b::before { animation: none !important } }
+"

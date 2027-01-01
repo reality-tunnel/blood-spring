@@ -1,7 +1,6 @@
 /// The teaser: thirty seconds on one clock, a web page like the others. `browser/film.mjs` films it.
 namespace trailer
 
-const LONG: f64 = 30.0
 const WAVES: u64 = 24
 const EYE: f64 = 1500.0
 const OVER: f64 = 0.45
@@ -28,15 +27,23 @@ fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks 
     }
 }
 
-fn at(seconds: f64) -> str { gpt.moment(seconds, LONG) }
+const SOFT: str = "cubic-bezier(.16,1,.3,1)"
 
 /// A line that is there from one second to another.
 fn say(mut p: page.Page, name: str, from: f64, to: f64, text: str) {
+    let there = "opacity:1;transform:none"
+    let gone = page.Cue { at: to - 0.35, takes: 0.35, look: "opacity:0;transform:translateY(-14px)", ease: if from < 0.0 { "ease" } else { SOFT } }
     // The first line is there from the first picture on.
-    if from < 0.0 { p.css("@keyframes $name{0%,${at(to - 0.35)}{opacity:1;transform:none}${at(to)},to{opacity:0;transform:translateY(-14px)}}.$name{animation:$name 30s both}"); p.put("h1.$name", text); return }
-    p.css("@keyframes $name{0%,${at(from)}{opacity:0;transform:translateY(24px)}${at(from + 0.5)},${at(to - 0.35)}{opacity:1;transform:none}${at(to)},to{opacity:0;transform:translateY(-14px)}}.$name{animation:$name 30s cubic-bezier(.16,1,.3,1) both}")
+    if from < 0.0 { p.play(".$name", [page.Cue { look: there }, gone]) } else {
+        p.play(".$name", [page.Cue { look: "opacity:0;transform:translateY(24px)" }, page.Cue { at: from, takes: 0.5, look: there, ease: SOFT }, gone])
+    }
     p.put("h1.$name", text)
 }
+
+/// The strips fly to their places number `k`, each on the curve of its wave.
+fn flies(k: u64, at: f64, takes: f64) -> page.Cue { page.Cue { at, takes, look: "transform:var(--t$k)", ease: "var(--c)" } }
+
+fn turns(at: f64, to: f64, x: i64, y: i64) -> page.Cue { page.Cue { at, takes: to - at, look: "transform:rotateX(${x}deg) rotateY(${y}deg)", ease: "ease-in-out" } }
 
 /// Where the strips are after they have burst: a crown that flies up from where the drop hit.
 fn splash(n: u64) -> Vec<page.Pose> {
@@ -74,27 +81,42 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
         p.icon(dream.ICON, "icon.png")
         p.css(dream.LOOK)
         p.css(LOOK)
+        p.fit(".stage", 1920, 1080)
         p.css(m.alphabet())
         p.css(b.names)
         p.css(b.css)
         for w in 0..WAVES { p.css(".w$w{--c:${f.curves[w]}}") }
         for k in 0..11u64 { p.css(".strip:nth-child(11n+$k){--tone:${20 + (k * 7) % 17}%}") }
         // The strips: a drop, its splash, the sheet, the heart.
-        // Its clock ends with the last flight: what stands still must not cost anything.
         let ms = f.ms.to_f64() / 1000.0
-        let over = 9.0 + ms
-        let moves = "0%{transform:var(--t0)}"
-        for (k, when) in [(1u64, 1.5f64), (2, 4.6), (3, 9.0)] { moves.push("${gpt.moment(when, over)}{transform:var(--t${k - 1})}${gpt.moment(when + ms, over)}{transform:var(--t$k)}") }
-        p.css("@keyframes fly{$moves}.strip{animation:fly ${spring.decimal((over * 1000.0).round().to_i64(), 3)}s var(--c) both}")
-        p.css("@keyframes fall{0%{transform:translateY(-330px) scale3d(.6,.6,.6);animation-timing-function:cubic-bezier(.4,0,.75,.5)}${at(1.5)}{transform:translateY(150px) scale3d(.5,.5,.5);animation-timing-function:cubic-bezier(.16,1,.3,1)}${at(2.1)},${at(4.6)}{transform:none}${at(6.2)}{transform:scale3d(.88,.88,.88);animation-timing-function:linear}${at(8.9)}{transform:scale3d(.985,.985,.985);animation-timing-function:ease-out}${at(10.2)},to{transform:none}}.fall{animation:fall 30s both}")
+        p.play(".strip", [page.Cue { look: "transform:var(--t0)" }, flies(1, 1.5, ms), flies(2, 4.6, ms), flies(3, 9.0, ms)])
+        p.play(".fall", [
+            page.Cue { look: "transform:translateY(-330px) scale3d(.6,.6,.6)" }
+            page.Cue { takes: 1.5, look: "transform:translateY(150px) scale3d(.5,.5,.5)", ease: "cubic-bezier(.4,0,.75,.5)" }
+            page.Cue { at: 1.5, takes: 0.6, look: "transform:none", ease: SOFT }
+            page.Cue { at: 4.6, takes: 1.6, look: "transform:scale3d(.88,.88,.88)" }
+            page.Cue { at: 6.2, takes: 2.7, look: "transform:scale3d(.985,.985,.985)", ease: "linear" }
+            page.Cue { at: 8.9, takes: 1.3, look: "transform:none", ease: "ease-out" }
+        ])
         // The heart steps aside for the dreams, makes room for the cards and comes back.
-        p.css("@keyframes place{0%,${at(12.6)}{transform:scale3d(1.25,1.25,1.25);opacity:1;animation-timing-function:cubic-bezier(.83,0,.17,1)}${at(13.7)},${at(20.7)}{transform:translate3d(-715px,-20px,0) scale3d(.68,.68,.68);opacity:1;animation-timing-function:ease-in}${at(21.2)},${at(23.8)}{transform:translate3d(-715px,-20px,-600px) scale3d(.6,.6,.6);opacity:0;animation-timing-function:step-end}${at(23.81)}{transform:translate3d(0,-205px,-700px) scale3d(.92,.92,.92);opacity:0;animation-timing-function:cubic-bezier(.16,1,.3,1)}${at(25.0)},to{transform:translate3d(0,-205px,0) scale3d(.92,.92,.92);opacity:1}}.place{animation:place 30s both}")
-        p.css("@keyframes turn{0%,${at(4.6)}{transform:rotateX(-14deg) rotateY(-16deg)}${at(6.2)},${at(8.8)}{transform:rotateX(0) rotateY(0)}${at(13.5)}{transform:rotateX(-4deg) rotateY(-30deg)}${at(20.5)}{transform:rotateX(3deg) rotateY(34deg)}${at(23.8)}{transform:rotateX(0) rotateY(-28deg)}to{transform:rotateX(0) rotateY(18deg)}}.room{animation:turn 30s ease-in-out both}")
+        p.play(".place", [
+            page.Cue { look: "transform:scale3d(1.25,1.25,1.25);opacity:1" }
+            page.Cue { at: 12.6, takes: 1.1, look: "transform:translate3d(-715px,-20px,0) scale3d(.68,.68,.68);opacity:1", ease: "cubic-bezier(.83,0,.17,1)" }
+            page.Cue { at: 20.7, takes: 0.5, look: "transform:translate3d(-715px,-20px,-600px) scale3d(.6,.6,.6);opacity:0", ease: "ease-in" }
+            page.Cue { at: 23.8, look: "transform:translate3d(0,-205px,-700px) scale3d(.92,.92,.92);opacity:0" }
+            page.Cue { at: 23.81, takes: 1.19, look: "transform:translate3d(0,-205px,0) scale3d(.92,.92,.92);opacity:1", ease: SOFT }
+        ])
+        p.play(".room", [page.Cue { look: "transform:rotateX(-14deg) rotateY(-16deg)" }, turns(4.6, 6.2, 0, 0), turns(8.8, 13.5, -4, -30), turns(13.5, 20.5, 3, 34), turns(20.5, 23.8, 0, -28), turns(23.8, 30.0, 0, 18)])
         p.css(".beat{animation:beat 1.2s 10.2s infinite}")
         for i in 0..8u64 { p.css(".d$i{--c:${deck.curves[i]}}") }
         p.css("@keyframes deal{from{transform:var(--a)}to{transform:var(--z)}}.d{animation:deal ${deck.ms}ms 21.1s var(--c) both}")
-        p.css("@keyframes hand{0%,${at(20.9)}{opacity:0;transform:translateY(500px)}${at(21.15)}{opacity:1;transform:translateY(0);animation-timing-function:linear}${at(23.5)}{opacity:1;transform:translateY(0);animation-timing-function:ease-in}${at(23.85)},to{opacity:0;transform:translateY(700px)}}.hand{animation:hand 30s cubic-bezier(.16,1,.3,1) both}")
-        p.css("@keyframes talk{0%,${at(13.4)}{opacity:0}${at(13.6)},${at(20.7)}{opacity:1}${at(21.0)},to{opacity:0}}.talk{animation:talk 30s both}")
+        p.play(".hand", [
+            page.Cue { look: "opacity:0;transform:translateY(500px)" }
+            page.Cue { at: 20.9, takes: 0.25, look: "opacity:1;transform:translateY(0)", ease: SOFT }
+            page.Cue { at: 23.5, takes: 0.35, look: "opacity:0;transform:translateY(700px)", ease: "ease-in" }
+        ])
+        p.play(".talk", [page.Cue { look: "opacity:0" }, page.Cue { at: 13.4, takes: 0.2, look: "opacity:1" }, page.Cue { at: 20.7, takes: 0.3, look: "opacity:0" }])
+        p.play(".end", [page.Cue { look: "opacity:0;transform:translateY(40px)" }, page.Cue { at: 24.3, takes: 0.6, look: "opacity:1;transform:none", ease: SOFT }])
         // Firefox can't wait like this, and works them out at the start.
         // Until then they aren't there. Their clocks start when they are, so they are set back by as much.
         p.css("@supports (transition-behavior:allow-discrete) and (not (-moz-appearance:none)){:root:not(.film) .talk .dream{animation:wait var(--wait) backwards;--ahead:calc(-1*var(--wait))}@keyframes wait{0%,99%{display:none}to{display:block}}}")
@@ -142,11 +164,8 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
 }
 
 const LOOK: str = "
-@property --wide { syntax: '<length>'; inherits: true; initial-value: 1920px }
-@property --high { syntax: '<length>'; inherits: true; initial-value: 1080px }
-:root { --wide: 100vw; --high: 100vh }
-html, body { height: 100%; background: #0d0306; overflow: hidden }
-.stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; /* As large as the window allows: a length through a length, by way of an angle. */ scale: min(tan(atan2(var(--wide), 1920px)), tan(atan2(var(--high), 1080px))); perspective: 1500px; overflow: hidden; background: radial-gradient(closest-side, #2a0a11, #0d0306) }
+html, body { background: #0d0306 }
+.stage { perspective: 1500px; background: radial-gradient(closest-side, #2a0a11, #0d0306) }
 .place, .fall, .room, .beat { position: absolute; left: 50%; top: 46%; transform-style: preserve-3d }
 .fall, .room, .beat { left: 0; top: 0 }
 h1, h2, h3, h4 { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font: 400 68px/1.2 ui-serif, Georgia, serif; text-wrap: balance }
@@ -167,8 +186,7 @@ h1 { bottom: 74px }
 .card s:last-child { left: auto; top: auto; right: 7px; bottom: 8px; rotate: 180deg }
 .card u { place-self: center; text-decoration: none; font-size: 76px; line-height: 1 }
 .card .back { transform: rotateY(180deg); background: repeating-linear-gradient(45deg, #fff3 0 2px, #0000 2px 9px), repeating-linear-gradient(-45deg, #fff3 0 2px, #0000 2px 9px), #7d1420; border: 7px solid #fbf8ef; box-sizing: border-box }
-.end { position: absolute; inset: 0; animation: end 30s cubic-bezier(.16, 1, .3, 1) both }
-@keyframes end { 0%, 81% { opacity: 0; transform: translateY(40px) } 83%, to { opacity: 1; transform: none } }
+.end { position: absolute; inset: 0 }
 .end h2 { bottom: 288px; font-size: 150px; line-height: 1 }
 .end h3 { bottom: 162px; font-size: 76px }
 .end h4 { bottom: 70px; font-size: 64px; color: #ff8d7a }

@@ -22,6 +22,10 @@ pub struct Page {
     between: u64
     /// The selector that holds while it is open, and whether it can be turned around at any time.
     when: str, freely: bool
+    /// How many animations have a name so far.
+    plays: u64
+    /// The name of its stops, and how many there are.
+    turning: str, stations: u64
     wrong: str
 }
 
@@ -35,6 +39,9 @@ pub struct Stage { pub size: str, pub perspective: str = "", pub within: str = "
 pub struct Motion {
     pub at: str = "", pub size: str = "", pub origin: str = "", pub transform: str = ""
     pub closed: str = "", pub open: str = "", pub follows: str = "", pub with: str = "", pub style: str = ""
+    /// Colours that hang on the same spring: `"background #7d1420 -> #f6b73c, color #fff -> #222"`.
+    /// They go straight there in OKLab, or around the grey in the middle with `by hue`.
+    pub paint: str = ""
 }
 
 pub struct Broken { pub why: str }
@@ -209,10 +216,10 @@ pub fn Page.part(mut p: Page, selector: str, m: Motion, inside: (mut Page) -> ()
         if one != "" { follows.push("${if follows == "" { "" } else { " " }}$one") }
     }
     let with = scene.words(m.with)
-    let sprung = (follows != "" || scene.changes(m.closed, m.open)) && (with.is_empty() || with.contains(name))
+    let sprung = (follows != "" || m.paint != "" || scene.changes(m.closed, m.open)) && (with.is_empty() || with.contains(name))
     if sprung { p.previous[n] = name.clone() }
     let within = if n > 0 { " in: ${p.inside[n - 1]};" } else { "" }
-    p.scene.push("part $name {$within${said("at", m.at)}${said("size", m.size)}${said("origin", m.origin)}${said("transform", m.transform)}${said("closed", m.closed)}${said("open", m.open)}${said("follows", follows)}${said("with", m.with)} }\n")
+    p.scene.push("part $name {$within${said("at", m.at)}${said("size", m.size)}${said("origin", m.origin)}${said("transform", m.transform)}${said("closed", m.closed)}${said("open", m.open)}${said("follows", follows)}${said("with", m.with)}${said("paint", m.paint)} }\n")
     let wrappers: Vec<str> = []
     if p.freely && m.closed != "" {
         wrappers = scene.layers(name[1..name.len()].clone(), m.closed, m.open) catch { scene.Unclear { why, .. } => { p.wrong = "$name: $why"; [] } }
@@ -230,6 +237,14 @@ pub fn Page.part(mut p: Page, selector: str, m: Motion, inside: (mut Page) -> ()
     let _ = p.inside.pop() catch { NotFound => "" }
     p.body.push("</$tag>")
     for _ in 0..wrappers.len() { p.body.push("</div>") }
+}
+
+/// The colour that is `share` of the way from one to another, as the eye counts it. One that can't be read
+/// comes back as it is, and is refused where it's used.
+pub fn mix(from: str, to: str, share: f64) -> str {
+    let a = color.of(from) catch { color.Unknown { .. } => return from.clone() }
+    let b = color.of(to) catch { color.Unknown { .. } => return to.clone() }
+    a.to(b, share).css()
 }
 
 /// An SVG as a picture for the style sheet.
@@ -253,7 +268,7 @@ fn Page.both_ways(p: Page) fails { Broken } {
 
 /// The whole page as HTML, and its scene as text.
 pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     let moves = ""
@@ -274,7 +289,7 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
 /// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
 /// its own size, WebKit puts such HTML in the wrong place.
 pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
@@ -340,54 +355,9 @@ pub fn fly(leader: [Option<u64>], feel: scene.Feel, ways: [f64], within: f64, ov
     let ties: Vec<(u64, u64)> = []
     for i in 0..n { if leader[i] is .Some(k) { ties.push((i, k)) } }
     let net = scene.Scene { name: "", size: (0.0, 0.0), eye: .None, within, when: "", freely: false, parts: [], feels: [], springs: [i for i in 0..n], ties }.net(feel)?
-    let x = net.begin()
-    let ms: u64 = 0
-    loop {
-        let e = net.energy(x)
-        let calm = true
-        for i in 0..n { if net.reach(e, [scene.Mix { of: i, share: 1.0 }]) * ways[i] > within / 3.0 { calm = false } }
-        if calm { break }
-        x = net.after(x, 0.001)
-        ms += 1
-        if ms > spring.LONGEST { fail spring.TooHard { why: "it takes more than 10 seconds to settle" } }
-    }
-    let parts: u64 = 10_000
-    let h = ms.to_f64() / 1000.0 / parts.to_f64()
-    let real: Vec<Vec<f64>> = Vec.filled(n, [])
-    let between: Vec<f64> = Vec.filled(n, 0.0)
-    x = net.begin()
-    let rest = 0.0f64
-    for _ in 0..parts + 1 {
-        rest = net.energy(x)
-        let now = net.now(x)
-        for i in 0..n {
-            real[i].push(1.0 - x[i])
-            // Between two moments the motion leaves its chord by h^2 / 8 of its bend at most.
-            between[i] = std.f64.max(between[i], h * h / 8.0 * (now.bends[i].abs() + h * (now.jolts[i].abs() + h * now.fourth[i])))
-        }
-        x = net.after(x, h)
-    }
-    let f = Flight { ms, curves: [], pixels: 0.0, over: 0.0 }
-    for i in 0..n {
-        let goal = real[i].clone()
-        goal[parts] = 1.0
-        // Every fourth moment is quicker, but a stiff spring may need them all.
-        let room = within / ways[i] - between[i] - 1.0 / spring.UNIT
-        let points = spring.beside(goal, room, 4, 1.0) catch { spring.TooHard { .. } => spring.beside(goal, room, 1, 1.0)? }
-        // The proof, from the points as printed.
-        let worst = net.reach(rest, [scene.Mix { of: i, share: 1.0 }])
-        for k in 1..points.len() {
-            let p = points[k - 1]
-            let q = points[k]
-            for at in p.at..q.at + 1 {
-                let line = (p.height.to_f64() + (q.height - p.height).to_f64() * (at - p.at).to_f64() / (q.at - p.at).to_f64()) / spring.UNIT
-                worst = std.f64.max(worst, (line - real[i][at]).abs() + between[i])
-                f.over = std.f64.max(f.over, std.f64.max(line - 1.0, -line))
-            }
-        }
-        f.pixels = std.f64.max(f.pixels, worst * ways[i])
-        f.curves.push(spring.Curve { ms, parts, points, error: worst }.css())
-    }
+    let t = net.track([[scene.Mix { of: i, share: 1.0 }] for i in 0..n], [within / w for w in ways])?
+    let f = Flight { ms: t.ms, curves: t.curves.clone(), pixels: 0.0, over: t.over }
+    for i in 0..n { f.pixels = std.f64.max(f.pixels, t.errors[i] * ways[i]) }
     if !(f.pixels <= within) { fail spring.TooHard { why: "no curve is that close" } }
     if f.over > over { fail spring.TooHard { why: "the springs swing ${f.over} past the goal, more than the ${over} that was allowed for" } }
     f
