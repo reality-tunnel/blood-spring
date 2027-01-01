@@ -1,0 +1,163 @@
+/// A mast at the sea. At night it sends the first song on the radio, by day it plays jazz. Each star plays what the mast
+/// sent a moment ago, later the further away it is. Cello: low notes to the left, high ones to the right. Drums: each
+/// hit is a ring.
+///
+///     ./makeradio scene > demo/radio.html
+///     ./makeradio night demo/songs/largo.flac > demo/radio-night.html
+///     ./makeradio day demo/songs/tiger.flac > demo/radio-day.html
+///     ./makeradio off > demo/radio-off.html
+///
+/// No style sheet can stop a song. But a button can send a frame to another page, which ends what was playing in it. And
+/// a frame that is only loaded once somebody has clicked may play at once, in Safari too. So each song, with its stars, is
+/// a page of its own, clear as glass, over a scene that stays and only changes its light. Each press of the switch submits
+/// a form, which empties the frame that plays. That also makes what is in the form `:user-valid`, for good, and by this the
+/// page knows that the next song and the other light are due. So it can't happen that only one of the two is done.
+namespace radio
+
+/// Where the waves come from, and how many stars there are: this many ways, and so many in a row.
+const X: f64 = 500.0
+const Y: f64 = 170.0
+const WAYS: u64 = 34
+const ROW: u64 = 32
+
+/// Ships by where they touch the water, which begins at 478: the further away, the smaller and the closer to it.
+const SHIPS: [(f64, f64, f64); 4] = [(300.0, 487.0, 0.5), (690.0, 485.0, 0.45), (150.0, 503.0, 0.8), (842.0, 514.0, 1.0)]
+
+/// How often the switch can be pressed until it loads the page anew.
+const TURNS: u64 = 30
+
+/// What is different by day. `speed` is how many pixels a wave runs in a second.
+struct Show { title: str, src: str, says: str, speed: f64, day: bool }
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } {
+    try {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "off" { std.sys.Stdio.write_out("<!doctype html><title>Silence</title>\n")?; return 0 }
+        if args.len() == 1 && args[0] == "scene" { let (html, _) = page.write("The mast at Brant Rock", scenery)?; std.sys.Stdio.write_out(html)?; return 0 }
+        if args.len() != 2 || (args[0] != "night" && args[0] != "day") { std.sys.Stdio.eprintln("usage: radio scene, or radio off, or radio night SONG.flac, or radio day SONG.flac"); return 2 }
+        let song = flac.decode(std.sys.Fs.read(args[1])?, 200_000_000)?
+        if song.format.channels != 1 || song.format.bits_per_sample != 16 { std.sys.Stdio.eprintln("the song needs one channel and 16 bits"); return 1 }
+        let sound = [{ let v = song.pcm_le[2 * i].to_f64() + 256.0 * song.pcm_le[2 * i + 1].to_f64(); (if v >= 32768.0 { v - 65536.0 } else { v }) / 32768.0 } for i in 0..song.pcm_le.len() / 2]
+        let show = if args[0] == "day" {
+            Show { title: "Tiger Rag", src: "songs/tiger.flac", says: "Tiger Rag<br>Original Dixieland Jazz Band, 1918", speed: 330.0, day: true }
+        } else {
+            Show { title: "Largo", src: "songs/largo.flac", says: "Handel, Largo<br>Victor Sorlin, cello, 1908", speed: 190.0, day: false }
+        }
+        let (html, _) = page.write(show.title) { p => plays(mut p, show, sound, song.format.sample_rate.to_u64()) }?
+        std.sys.Stdio.write_out(html)?
+        0
+    } catch {
+        page.Broken { why } => { std.sys.Stdio.eprintln(why); 1 }
+        _ => { std.sys.Stdio.eprintln("can't make a page of that song"); 1 }
+    }
+} }
+
+/// Seconds until a wave has come so far.
+fn late(far: f64, speed: f64) -> str { "--late:${spring.decimal((far / speed * 1000.0).round().to_i64(), 3)}s" }
+
+/// What stays: sky, sea, mast and ships, and the switch.
+fn scenery(mut p: page.Page) {
+    p.icon(dream.ICON, "icon.png")
+    p.share("Cello at night, jazz by day, and a sky that moves to the music. All of it is HTML and CSS.", "https://reality-tunnel.github.io/blood-spring/radio.html", "https://reality-tunnel.github.io/blood-spring/share-radio.jpg")
+    p.css(ROOM)
+    p.css(SCENE)
+    p.fit(".room", 1000, 720)
+    p.div(".room.world") { p =>
+        p.html("<div class=dawn></div><div class=sun></div><svg class=clouds viewBox='0 0 1600 300' width=1600 height=300 fill='#fffaf0'><path d='M90 120a34 34 0 0 1 60-20a44 44 0 0 1 84 4a30 30 0 0 1 20 56H104a24 24 0 0 1-14-40Z'/><path d='M1290 90a28 28 0 0 1 50-16a38 38 0 0 1 72 4a26 26 0 0 1 16 48H1302a20 20 0 0 1-12-36Z'/><path d='M420 230a18 18 0 0 1 32-10a24 24 0 0 1 46 2a16 16 0 0 1 10 30H428a13 13 0 0 1-8-22Z'/></svg><div class=sea></div><div class=noon></div>")
+        for (x, y, size) in SHIPS {
+            p.html("<svg class=ship style=\"left:${page.tenth(x)}px;top:${page.tenth(y)}px;scale:$size\" viewBox='0 0 90 50' width=90 height=50><path class=masts d='M20 34V4M72 34V4' stroke-width=3 /><path class=cabin d='M30 35V24H62V35Z'/><path class=funnel d='M39 24V11H49V24Z'/><path class=hull d='M4 34H86L78 46H14Z'/><path class=foam d='M6 47H84' stroke-width=2.5 stroke-linecap=round /></svg>")
+        }
+        p.html("<svg class=land viewBox='0 0 1000 120' width=1000 height=120><path d='M330 62Q400 30 455 26H548Q610 32 680 62Z'/></svg><svg class=mast viewBox='0 0 400 330' width=400 height=330><path d='M200 24L60 318M200 24L340 318M200 110L95 318M200 110L305 318' stroke-width=1.6 /><path d='M200 20V318' stroke-width=7 /><path d='M176 30H224M182 52H218' stroke-width=4 /><path class=huts d='M150 318V292L176 280V318ZM224 318V288H262V318Z' stroke-width=3 /><path class=windows d='M232 298H240V306H232ZM248 298H256V306H248Z'/></svg>")
+    }
+    // Whoever has a dark screen begins at night, and the others by day.
+    for (first, odd) in [("dark", 0u64), ("light", 1)] {
+        p.html("<div class=\"set $first\">")
+        for k in 0..TURNS {
+            let (now, next) = if (k + odd) % 2 == 0 { ("night", "Day") } else { ("day", "Night") }
+            p.html("<iframe class=song$k name=$first$k title=Song allow=autoplay loading=lazy src=radio-$now.html></iframe>")
+            p.html(if k + 1 < TURNS { "<form target=$first$k action=radio-off.html><input type=checkbox checked required class=sent$k tabindex=-1 aria-hidden=true><button class=\"turn$k to$next\" aria-label=$next><i></i></button></form>" } else { "<form><button class=\"turn$k to$next\" aria-label=Again><i></i></button></form>" })
+        }
+        p.html("</div>")
+    }
+    p.css(".song0,.turn0{display:grid}")
+    // The frame before is not taken away but can't be seen. Whoever has clicked in it still has the focus there.
+    for k in 0..TURNS - 1 { p.css(":root:has(.sent$k:user-valid){--turn:${k + 1};.turn$k{display:none}.song${k + 1},.turn${k + 1}{display:grid}.song$k{opacity:0;pointer-events:none}}") }
+}
+
+/// A song, and the stars that play it.
+fn plays(mut p: page.Page, show: Show, sound: [f64], rate: u64) {
+    p.css(ROOM)
+    p.css(STARS)
+    p.fit(".room", 1000, 720)
+    // How many bands are heard, and which one a way plays.
+    let bands = if show.day { 3u64 } else { WAYS }
+    p.div(if show.day { ".room.day" } else { ".room" }) { p =>
+        let d = page.Dice { state: 1906 }
+        for w in 0..WAYS {
+            p.html("<div class=\"way band${w % bands}\">")
+            for k in 0..ROW {
+                // From the sea on the left over the top to the sea on the right. Every other way starts half a step further out.
+                let turn = std.f64.PI * (1.2 - 1.4 * (w.to_f64() + 0.5) / WAYS.to_f64())
+                // By day they stand in rings.
+                let far = if show.day { 104.0 + k.to_f64() * 27.0 } else { 46.0 + (k.to_f64() + (if w % 2 == 1 { 0.5 } else { 0.0 })) * 21.0 }
+                let (x, y) = (X + far * std.f64.cos(turn), Y - far * std.f64.sin(turn))
+                let size = (if show.day { 11.0 } else { 7.0 }) + far * 0.03 + d.next() * 2.0
+                if x < -160.0 || x > 1160.0 || y < -60.0 || y > 462.0 { continue }
+                p.html("<i style=\"left:${page.tenth(x)}px;top:${page.tenth(y)}px;--s:${page.tenth(size)}px;rotate:${(d.next() * 90.0).to_i64()}deg;${late(far, show.speed)}\"></i>")
+            }
+            p.html("</div>")
+        }
+        // At night the ships light up when a wave gets there, by day they puff.
+        for (x, y, size) in SHIPS {
+            let there = late(std.f64.hypot(x - X, y - Y), show.speed)
+            if show.day { for k in 0u64..3 { p.html("<b class=puff style=\"left:${page.tenth(x - size + k.to_f64() * 9.0 * size)}px;top:${page.tenth(y - (42.0 + k.to_f64() * 15.0) * size)}px;--s:${page.tenth((11.0 + k.to_f64() * 6.0) * size)}px;${late(std.f64.hypot(x - X, y - Y) + k.to_f64() * 30.0, show.speed)}\"></b>") } } else {
+                p.html("<svg class=lamp style=\"left:${page.tenth(x)}px;top:${page.tenth(y)}px;scale:$size;$there\" viewBox='0 0 90 50' width=90 height=50><path d='M20 4L46 1L72 4M35 29H38M44 29H47M53 29H56' fill=none stroke='#ffdf9a' stroke-width=3 stroke-linecap=round /></svg>")
+            }
+        }
+        p.html("<div class=halo><b class=spark></b></div>")
+        p.div(".key") { p => p.song("song", page.Song { sound: [x for x in sound], rate, src: show.src.clone(), bands, low: if show.day { 220.0 } else { 235.0 }, high: if show.day { 3600.0 } else { 2150.0 }, every: if show.day { 0.04 } else { 0.08 }, hits: show.day, starts: true, key: 76 }) }
+        p.html("<p>${show.says}</p>")
+    }
+    for b in 0..bands {
+        let color = if show.day { ["#e2482d", "#f6b21b", "#0f6f7c"][b].clone() } else { "color-mix(in oklch,#ff9a3d,#8fe6ff ${page.tenth(b.to_f64() / (WAYS - 1).to_f64() * 100.0)}%)" }
+        p.css(".band$b{--c:$color}")
+        p.sways("song", ".band$b i", b, if show.day { "transform:scale(.2);opacity:.55" } else { "transform:scale(.16);opacity:.3" }, if show.day { "transform:scale(1.5);opacity:1" } else { "transform:scale(1.25);opacity:1" })
+    }
+    if show.day { p.sways("song", ".puff", bands, "transform:translateY(5px) scale(.15);opacity:0", "transform:scale(1);opacity:.95") } else { p.sways("song", ".lamp", bands, "opacity:.12", "opacity:1") }
+    p.sways("song", ".spark", bands, if show.day { "transform:scale(.86);opacity:.5" } else { "transform:scale(.25);opacity:.25" }, if show.day { "transform:scale(1.12);opacity:1" } else { "transform:scale(1.3);opacity:1" })
+}
+
+/// For all three pages, so that everything is in its place.
+const ROOM: str = ":root { overflow: clip } .room.room { overflow: visible }"
+
+const SCENE: str = "
+@property --turn { syntax: '<integer>'; inherits: true; initial-value: 0 } @property --lit { syntax: '<number>'; inherits: true; initial-value: 0 }
+/* Even turns are as the screen was at first, dark or light, and odd ones the other way round. */
+:root { background: #070b18; --bright: 0 } @media (prefers-color-scheme: light) { :root { --bright: 1 } }
+.world { --lit: mod(var(--turn) + var(--bright), 2); transition: --lit 2.6s cubic-bezier(.45, 0, .2, 1); --ink: color-mix(in oklab, #05080f, #43283a calc(var(--lit)*100%)) }
+.world::before, .dawn { content: ''; position: absolute; left: -2000px; right: -2000px; top: -900px; height: 1620px; background: linear-gradient(#070b18 900px, #101a35 1245px, #2a2f4f 1346px) }
+.dawn { background: linear-gradient(#58b7dc 500px, #8fd0e2 1000px, #ffe3b3 1300px, #ffc98f 1380px); opacity: var(--lit) }
+.sun { position: absolute; left: 424px; top: 94px; width: 152px; height: 152px; border-radius: 50%; background: radial-gradient(#fff3c4 30%, #ffd45e 66%, #ffb52e); translate: 0 calc((1 - var(--lit))*430px) }
+.clouds { position: absolute; left: -300px; top: 20px; opacity: calc(var(--lit)*.9); translate: calc((1 - var(--lit))*-160px) }
+.sea, .noon { position: absolute; left: -2000px; right: -2000px; top: 478px; height: 900px; background: linear-gradient(#1b2744, #0a1122 120px, #070b18 260px) } .noon { background: linear-gradient(#7fd3cf, #2f9fab 70px, #17748c 240px); opacity: var(--lit) }
+.land { position: absolute; left: 0; top: 440px; fill: color-mix(in oklab, #060a16, #5b7a3c calc(var(--lit)*100%)) }
+.mast { position: absolute; left: 300px; top: 152px; fill: none; stroke: var(--ink) } .huts { fill: var(--ink) } .windows { fill: #ffcf7a; stroke: none }
+/* A ship stands on its waterline. */ .ship { position: absolute; margin: -47px 0 0 -45px; transform-origin: 50% 47px; fill: none }
+.hull { fill: color-mix(in oklab, #0a1020, #a63a2c calc(var(--lit)*100%)) } .cabin { fill: color-mix(in oklab, #0a1020, #fff4dc calc(var(--lit)*100%)) } .funnel { fill: color-mix(in oklab, #0a1020, #e8a02c calc(var(--lit)*100%)) } .masts { stroke: color-mix(in oklab, #0a1020, #43283a calc(var(--lit)*100%)) } .foam { stroke: color-mix(in oklab, #33436b, #e9fbf6 calc(var(--lit)*100%)) }
+iframe { display: none; position: fixed; inset: 0; width: 100%; height: 100%; border: 0 } input { position: fixed; left: -99px; opacity: 0 } .light { display: none } @media (prefers-color-scheme: light) { .light { display: block } .dark { display: none } }
+/* Once the switch has been pressed, a screen that changes by itself changes nothing here. */ :root:has(.dark .sent0:user-valid) { --bright: 0; .dark { display: block } .light { display: none } } :root:has(.light .sent0:user-valid) { --bright: 1; .light { display: block } .dark { display: none } }
+button { display: none; position: fixed; z-index: 1; right: 28px; top: 24px; width: 58px; height: 58px; box-sizing: border-box; padding: 0; border: 3px solid #d9a95a; border-radius: 50%; background: #120d0a; cursor: pointer; place-items: center } button:focus-visible { outline: 3px solid #8fe6ff; outline-offset: 3px }
+.toDay i { width: 20px; height: 20px; border-radius: 50%; background: #ffcf7a; box-shadow: 0 0 0 4px #120d0a, 0 0 0 7px #ffcf7a88 } .toNight i { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset -8px -4px 0 1px #ffe9b8 }
+@media (prefers-reduced-motion: reduce) { .world { transition: none } }
+"
+
+const STARS: str = "
+:root { background: none; color: #d9c9a4; font: 500 17px/1.5 Georgia, 'Iowan Old Style', serif }
+.way { animation: come .9s both } /* The sun needs a moment to get up there. */ .day .halo { animation: come 1s 2s both } @keyframes come { from { opacity: 0 } }
+.way i, .puff { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s)/-2); border-radius: 50%; background: var(--c) } .day .way i { border-radius: 28% } .puff { background: #fffaf0 }
+.lamp { position: absolute; margin: -47px 0 0 -45px; transform-origin: 50% 47px }
+.spark { position: absolute; left: 500px; top: 170px; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: radial-gradient(#fff6d8 18%, #ffb84d88 40%, #ff9a3d00 70%) } .day .spark { width: 200px; height: 200px; margin: -100px; background: radial-gradient(#fff3c400 50%, #ffdc7acc 53%, #ffb52e00 70%) }
+.key { position: absolute; left: 500px; top: 590px; width: 76px; height: 76px; margin: -38px; border-radius: 50%; border: 3px solid #d9a95a; background: #120d0a; box-sizing: border-box; overflow: hidden; cursor: pointer } .key:focus-within { outline: 3px solid #8fe6ff; outline-offset: 4px }
+.key::before { content: ''; position: absolute; left: 26px; top: 20px; border: solid #0000; border-left-color: #ffcf7a; border-width: 15px 0 15px 25px; pointer-events: none } .key:has(:playing)::before { border: solid #ffcf7a; border-width: 0 8px; width: 9px; height: 28px; left: 23px; top: 21px }
+p { position: absolute; left: 0; right: 0; top: 640px; margin: 0; text-align: center; font-style: italic } .day p { color: #fff6df }
+"

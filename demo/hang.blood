@@ -11,14 +11,39 @@ fn n(x: f64) -> str { page.tenth(x) }
 
 fn exact(x: f64) -> str { spring.decimal((x * 100_000.0).round().to_i64(), 5) }
 
+/// When Pong is lost, the title falls into the room, and can be thrown there. This is where the middle of each letter
+/// is above the room, measured in Chrome and Safari at full width, how long a letter falls, and how large it is there.
+const LANDS: [f64; 12] = [177.0, 230.0, 282.0, 354.0, 426.0, 485.0, 534.0, 598.0, 660.0, 702.0, 757.0, 826.0]
+const FALLING: f64 = 3.2 // as in .hangs.letter, below
+const LETTER: f64 = 120.0
+
+/// How many seconds after Pong is lost a string snaps. The same one always snaps at the same time.
+fn late(long: f64) -> f64 {
+    let d = page.Dice { state: (long * 10.0).to_u64() }
+    1.2 + d.next() * 1.9
+}
+
+/// The letters of the title: how long each one's thread is, which pendulum, how much of its swing it takes, and how
+/// far it turns as it falls. It turns so far that it lands in the room the way round the room turns it.
+fn title(mut d: page.Dice) -> Vec<(f64, u64, f64, f64)> {
+    let all: Vec<(f64, u64, f64, f64)> = []
+    for i in 0..LANDS.len() {
+        let long = 150.0 + d.next() * 130.0
+        let swing = d.pick(3)
+        let by = (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9)
+        let spins = d.within(700.0, 1500.0) * (if i % 2 == 0 { 1.0 } else { -1.0 })
+        let turned = LANDS[i] * 57.3 / (LETTER / 2.0)
+        all.push((long, swing, by, ((spins - turned) / 360.0).round() * 360.0 + turned))
+    }
+    all
+}
+
 /// Something on a thread. `long` is the thread in pixels, `swing` which pendulum it is, `by` how much of its swing it
 /// takes, and to which side. If its string snaps, it falls by `falls`, a length in CSS, and lies there turned by `lies`
 /// degrees.
 fn on_thread(mut p: page.Page, class: str, long: f64, swing: u64, by: f64, falls: str, lies: f64, inside: (mut page.Page) -> ()) {
-    // Strings don't snap all at once. The same one always snaps at the same time.
-    let d = page.Dice { state: (long * 10.0).to_u64() }
-    let late = 1.2 + d.next() * 1.9
-    p.html("<div class=\"hangs s$swing $class\" style=\"--long:${n(long)}px;--by:${exact(by)};--falls:$falls;--lies:${n(lies)}deg;--late:${exact(late)}s\"><i></i>")
+    // Strings don't snap all at once.
+    p.html("<div class=\"hangs s$swing $class\" style=\"--long:${n(long)}px;--by:${exact(by)};--falls:$falls;--lies:${n(lies)}deg;--late:${exact(late(long))}s\"><i></i>")
     inside(mut p)
     p.html("</div>")
 }
@@ -39,24 +64,35 @@ fn draw(mut p: page.Page) {
         let m = spring.Spring { stiffness: w * w, damping: 2.0 * fade }.step(0.1)
         cells.push(page.Cell { name: "turn$i", low: -60.0, high: 60.0, next: "calc(var(--turn$i)*${exact(m.a)} + var(--fast$i)*${exact(m.b)})" })
         cells.push(page.Cell { name: "fast$i", low: -400.0, high: 400.0, next: "calc(var(--turn$i)*${exact(m.c)} + var(--fast$i)*${exact(m.d)} + var(--push))" })
-        p.css(".s$i{--turn:var(--turn$i-new)}")
+        p.hears(".s$i", "turn$i")
+        p.css(".s$i{--sway:var(--turn$i-heard)}")
     }
     // It scrolls in here and not in the window, so that the drop can hang over its scrollbar.
     p.html("<div class=scroller tabindex=0 autofocus>")
-    p.machine(".page", ":root", 0.1, [page.Step { name: "push", is: "(var(--at) - var(--last))*1500/(1 + max(var(--at) - var(--last),var(--last) - var(--at))*55)" }], cells) { p =>
+    let push = "(var(--at) - var(--LAST))*1500/(1 + max(var(--at) - var(--LAST),var(--LAST) - var(--at))*55)"
+    // The liquid is pushed as the strings are.
+    p.hears(".tank", "last")
+    p.css(".tank{--push:calc(${push.replace("LAST", "last-heard")})}")
+    p.hears(".guide svg", "turn1")
+    p.machine_beside(".page", ":root", 0.1, [page.Step { name: "push", is: push.replace("LAST", "last") }], cells) { p =>
         let d = page.Dice { state: 21 }
+        let word = "blood-spring"
+        let letters = title(mut d)
         p.listens(".world", [pong.LOST]) { p =>
         p.tag("section.top") { p =>
             p.html("<h1 aria-label=\"blood-spring\">")
-            let word = "blood-spring"
-            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9), "calc(100svh - ${n(d.within(395.0, 430.0))}px)", d.within(-95.0, 95.0)) { p => p.put("b", word[i..i + 1]) } }
+            for i in 0..letters.len() {
+                let (long, swing, by, lies) = letters[i]
+                // It falls to the top of the room, wherever that is.
+                on_thread(mut p, "letter", long, swing, by, "var(--lands)", lies) { p => p.put("b", word[i..i + 1]) }
+            }
             p.html("</h1>")
         }
         p.tag("section.lamps") { p =>
             for i in 0..11u64 {
                 let size = d.within(34.0, 92.0)
                 let long = d.within(90.0, 430.0)
-                on_thread(mut p, "lamp", long, d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 }), "${n(700.0 - long - size * 1.25)}px", d.within(70.0, 110.0) * (if i % 3 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
+                on_thread(mut p, "lamp", long, d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 }), "6400px", d.within(300.0, 800.0) * (if i % 3 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
             }
         }
         p.tag("section.room-holder") { p =>
@@ -66,6 +102,15 @@ fn draw(mut p: page.Page) {
                 p.throws("ball", wide: 1000.0, high: 560.0, size: 120.0, x: 260.0, y: 120.0) { p => p.html("<svg viewBox=\"-16 -16 32 32\" class=eye><circle r=\"16\" fill=\"#fff3cf\"/><g class=iris><circle r=\"9.500\" fill=\"#ff8a4c\"/><g class=pupil><circle r=\"5\" fill=\"#24103f\"/><circle r=\"1.300\" fill=\"#fff3cf\"/></g></g></svg>") }
                 p.throws("drop", wide: 1000.0, high: 560.0, size: 84.0, x: 540.0, y: 60.0, falls: 6.0, bounce: 0.82) { p => p.html("<svg viewBox=\"0 0 32 32\" class=heart><path d=\"M16 29C10 23 2 17 2 10a7 7 0 0 1 14-2a7 7 0 0 1 14 2c0 7-8 13-14 19z\" fill=\"#ff3b2b\"/></svg>") }
                 p.throws("coin", wide: 1000.0, high: 560.0, size: 64.0, x: 780.0, y: 200.0, falls: 8.0, bounce: 0.6) { p => p.html("<svg viewBox=\"-16 -16 32 32\" class=coin><circle r=\"16\" fill=\"#ffc247\"/><circle r=\"12.500\" fill=\"none\" stroke=\"#d9882b\" stroke-width=\"1.500\"/><path d=\"M0-8C2-3 6-1 6 3.500A6 6 0 0 1-6 3.500C-6-1-2-3 0-8Z\" fill=\"#7a1022\"/></svg>") }
+                // The title, once it has fallen in. Until then its letters aren't there, and cost nothing. They roll apart a
+                // little, so that each can be picked up.
+                for i in 0..letters.len() {
+                    let (long, _, _, _) = letters[i]
+                    p.html("<div class=\"fallen f$i\"><div class=landed>")
+                    p.throws("l$i", wide: 1000.0, high: 560.0, size: LETTER, x: LANDS[i], y: LETTER / 2.0, vx: (LANDS[i] - 500.0) / 60.0, vy: 95.0, bounce: 0.5) { p => p.put("b.thrown", word[i..i + 1]) }
+                    p.html("</div></div>")
+                    p.css(".f$i{animation-delay:${exact(late(long) + FALLING)}s!important}.l$i-thing{--held:var(--l$i-held)}")
+                }
             }
         }
         p.tag("section.arcade") { p =>
@@ -83,7 +128,8 @@ fn draw(mut p: page.Page) {
         p.tag("section.pool") { p =>
             p.put("h2", "Not a drop of JavaScript")
             // It drips from the words.
-            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) { p => p.html("<svg class=wreck viewBox=\"0 0 200 160\"><rect width=\"200\" height=\"160\" rx=\"14\" fill=\"#4a1131\" stroke=\"#ff8fbd\" stroke-width=\"3\"/><rect x=\"16\" y=\"16\" width=\"168\" height=\"98\" rx=\"6\" fill=\"#22070d\"/><path d=\"M104 16L92 48 118 62 96 114M118 62L184 44M92 48L16 70\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2\" opacity=\".7\"/><path d=\"M30 60v24M168 78l6 22\" stroke=\"#ff5a36\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M34 0q-8-22 4-34M166 0q10-14 2-30\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2.500\" opacity=\".5\"/></svg>") } }
+            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) { p => p.html("<svg class=wreck viewBox=\"0 0 200 160\"><rect width=\"200\" height=\"160\" rx=\"14\" fill=\"#4a1131\" stroke=\"#ff8fbd\" stroke-width=\"3\"/><rect x=\"16\" y=\"16\" width=\"168\" height=\"98\" rx=\"6\" fill=\"#22070d\"/><path d=\"M104 16L92 48 118 62 96 114M118 62L184 44M92 48L16 70\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2\" opacity=\".7\"/><path d=\"M30 60v24M168 78l6 22\" stroke=\"#ff5a36\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M34 0q-8-22 4-34M166 0q10-14 2-30\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2.500\" opacity=\".5\"/></svg>")
+            } }
         }
         }
         p.html("<div class=guide><i></i><svg viewBox=\"0 0 40 56\" width=36 height=50><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\" fill=\"#ff3b2b\"/><path d=\"M9 37a11 11 0 0 0 7 10\" fill=\"none\" stroke=\"#ffb3a0\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg></div>")
@@ -100,7 +146,8 @@ body { margin: 0; overflow: hidden } .page { position: relative; overflow: clip 
 section { position: relative; max-width: 1000px; margin: 0 auto; padding: 0 20px }
 h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 64px; text-align: center }
 /* It turns around the nail, which is as far above it as its thread is long. */
-.hangs { position: relative; padding-top: var(--long); transform-origin: 50% 0; transform: rotate(calc(var(--turn)*var(--by)*1deg)); transition: transform .17s linear }
+.hangs { position: relative; padding-top: var(--long); transform-origin: 50% 0; transform: rotate(calc(var(--sway)*var(--by)*1deg)); transition: --sway .17s linear }
+@property --sway { syntax: '<number>'; inherits: false; initial-value: 0 }
 .hangs > i { position: absolute; left: 50%; top: 0; width: 1.500px; height: var(--long); background: #f3e9d84d }
 .top { min-height: 100svh } .top h1 { display: flex; justify-content: center; font-size: 132px } .letter b { font-weight: 400; display: block; margin-top: -24px }
 .lamps { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; border-top: 2px solid #f3e9d84d; margin-top: 120px } .lamp svg { display: block; fill: var(--tone); filter: drop-shadow(0 0 26px var(--tone)) } .lamp { margin: 0 -8px }
@@ -111,6 +158,17 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 @property --crash { syntax: '<integer>'; inherits: true; initial-value: 0 } .world { --crash: var(--lost-pong) }
 .again { position: absolute; left: 50%; top: 330px; translate: -50% 0; visibility: hidden; border: 0; border-radius: 6px; padding: 12px 26px; background: #f3e9d8; color: #2a1a17; font: 650 18px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer } .arcade { z-index: 3 } .arcade .beside { position: absolute !important; inset: -160px -50vw !important; z-index: -1 }
 .wreck { position: absolute; left: 63%; width: 210px; margin-left: -105px; overflow: visible; visibility: hidden }
+/* The title and the lamps fall through the whole page, as things fall: twice the time is four times as far. */
+@keyframes rains { to { translate: 0 var(--falls); rotate: var(--lies); visibility: hidden } } @keyframes gone { from, to { visibility: hidden } } .top, .lamps { z-index: 4 } .top, .lamps { pointer-events: none } .pool { z-index: 5 }
+/* Safari sometimes doesn't hide a letter at the end of rains, so it's hidden once more. A letter falls to where its middle is as far into the room as its own half, there. */
+.letter { --lands: calc(100svh + 930px - var(--long)) }
+@media (max-width: 1040px) { .letter { --lands: calc((100svh + 901.4px)/.7 + 18px - var(--long)) } } @media (max-width: 720px) { .letter { --lands: calc((100svh + 593px)/.36 + 18px - var(--long)) } }
+/* In the room it comes to be when it gets there, and goes when everything is hung up again. */
+@property --landed { syntax: '<integer>'; inherits: true; initial-value: 0 } @keyframes lands { to { --landed: 1 } }
+.fallen, .landed { position: absolute; inset: 0; pointer-events: none } .landed { display: none } @container style(--landed: 1) { .landed { display: block } }
+.thrown { display: block; font: 400 132px/120px ui-serif, Georgia, serif; text-align: center; color: #f3e9d8; scale: calc(1 + .16*var(--held)); transition: scale .35s cubic-bezier(.3, 1.9, .5, 1) }
+/* Where it is in its first picture is not to be trusted. */ .landed [class$=-thing] { animation: there 1ms .2s both }
+.fallen [class$=-grip] { cursor: grab } .fallen [class$=-grip]:active { cursor: grabbing }
 @keyframes drops { 62% { translate: 0 var(--falls); rotate: calc(var(--lies)*.8); animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 78% { translate: 0 calc(var(--falls) - 26px); rotate: calc(var(--lies)*1.1); animation-timing-function: cubic-bezier(.6, 0, .8, .4) } to { translate: 0 var(--falls); rotate: var(--lies) } }
 @keyframes snaps { from { scale: 1 1; rotate: 0deg } 12% { scale: 1 .34; rotate: 24deg } 35% { scale: 1 .3; rotate: -17deg } 62% { scale: 1 .3; rotate: 9deg } to { scale: 1 .3; rotate: 0deg } }
 @keyframes one-rope { 0% { rotate: 0deg; animation-timing-function: cubic-bezier(.5, 0, .8, .6) } 30% { rotate: -38deg; animation-timing-function: ease-in-out } 52% { rotate: -19deg; animation-timing-function: ease-in-out } 72% { rotate: -31deg; animation-timing-function: ease-in-out } to { rotate: -26deg } }
@@ -118,6 +176,7 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 @keyframes splash-down { from { visibility: visible; translate: 60px -700px } 70% { translate: 0 74px; animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 86% { translate: 0 -16px } to { visibility: visible; translate: 0 } }
 @container style(--crash: 1) {
   .hangs:not(.cabinet) > :not(i) { animation: drops 1.25s var(--late) cubic-bezier(.55, 0, .9, .5) both } .hangs > i, .cabinet::before, .cabinet::after { transform-origin: 50% 0; animation: snaps 2.4s var(--late) ease-out both }
+  .hangs:is(.letter, .lamp) > :not(i) { animation: rains 7s var(--late) cubic-bezier(.3333, 0, .6667, .3333) both } .hangs.letter > :not(i) { animation: rains 3.2s var(--late) cubic-bezier(.3333, 0, .6667, .3333) both, gone 1ms calc(var(--late) + 3.2s) forwards } .fallen { animation: lands 1ms forwards }
   .cabinet::before { animation-delay: 1.9s } .cabinet::after { animation-delay: 4s }
   .screen { transform-origin: calc(100% - 90px) -150px; animation: one-rope 2.1s 1.9s both, no-rope 1.5s 4s cubic-bezier(.55, 0, .9, .5) forwards }
   .again { animation: there 1ms 5.4s both } .wreck { animation: splash-down 1.3s 5.3s cubic-bezier(.55, 0, .9, .5) both }
@@ -128,9 +187,10 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 .tank::after { content: ''; position: absolute; inset: 250px 0 0; border: 3px solid #f3e9d83d; border-top: 0; border-radius: 0 0 46px 46px; background: linear-gradient(90deg, #fff0 2%, #ffffff1f 3.500%, #ffffff14 6%, #fff0 7.500%); pointer-events: none }
 .blood-back { background: #7d0f1c } .blood-rim { background: #ff7a5c } .blood-front { background: linear-gradient(#e8202e 360px, #b01420 460px, #5a0a12 700px, #2a0509) }
 .blood-fall { width: 22px; height: 31px; background: #e8202e; clip-path: path('M11 0C13 8 21 13 21 20.500A10 10 0 0 1 1 20.500C1 13 9 8 11 0Z') } .blood-splash { width: 11px; height: 11px; border-radius: 50%; background: #ff5a48 }
-.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc(70vh*var(--at) + 12vh); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; transform: rotate(calc(var(--turn1-new)*.9deg)); transition: transform .17s linear }
+.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc(70vh*var(--at) + 12vh); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; --sway: var(--turn1-heard); transform: rotate(calc(var(--sway)*.9deg)); transition: --sway .17s linear }
 /* Picked up, a thing is a little larger, and lands again when it's let go. */
 .ball-thing > svg, .drop-thing > svg, .coin-thing > svg { scale: calc(1 + .16*var(--held)); transition: scale .35s cubic-bezier(.3, 1.9, .5, 1); overflow: visible } .ball-thing { --held: var(--ball-held) } .drop-thing { --held: var(--drop-held) } .coin-thing { --held: var(--coin-held) }
+/* A letter never lies on one of them, or it could not be picked up. */ .ball-hand, .drop-hand, .coin-hand { z-index: 1 }
 .ball-grip, .drop-grip, .coin-grip { cursor: grab } .ball-grip:active, .drop-grip:active, .coin-grip:active { cursor: grabbing }
 .iris { translate: calc(var(--ball-held)*clamp(-4, var(--ball-vx-new)*.09, 4)*1px) calc(var(--ball-held)*clamp(-4, var(--ball-vy-new)*.09, 4)*1px); transition: translate .2s } .pupil { scale: calc(1 + .5*var(--ball-held)); transition: scale .25s }
 .ball-hand:has(.ball-grip:active) .ball-thing { rotate: 0deg } .drop-hand:has(.drop-grip:active) path { animation: panic .32s ease-in-out infinite alternate; transform-origin: 16px 17px } @keyframes panic { from { transform: scale(.9, 1.04) } to { transform: scale(1.16, 1.02) } }

@@ -1,0 +1,79 @@
+/// The sound of the trailer, made of waves and noise, in step with its clock.
+///
+///     ./maketrailersound demo/trailer.html > film/sound.wav
+namespace trailersound
+
+const LONG: f64 = 30.0
+/// How many letters each dream of the trailer has.
+const LETTERS: [u64; 6] = [25, 25, 22, 25, 31, 30]
+
+pub fn main() -> u8 { provide { std.sys.Host } {
+    try {
+        let args = std.os.args()
+        if args.len() != 1 { std.sys.Stdio.eprintln("usage: trailersound TRAILER.html > SOUND.wav"); return 2 }
+        // When each dream starts is in the page.
+        let starts: Vec<f64> = []
+        let parts = std.sys.Fs.read_text(args[0])?.split("--start:")
+        for k in 1..parts.len() { starts.push(std.num.parse_f64(parts[k].split("s")[0])?) }
+        std.sys.Stdio.write_out(tone.wav(score(starts))?)?
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("can't read that trailer"); 1 } }
+} }
+
+pub fn score(starts: [f64]) -> Vec<f64> {
+    let out = tone.silence(LONG)
+    let d = page.Dice { state: 1 }
+    // The fall: a tone that sinks and grows. Then the drop hits.
+    tone.put(mut out, 0.0, drawn(1.5) { s => std.f64.sin(std.f64.TAU * (520.0 * s - 120.0 * s * s)) * std.f64.pow(s / 1.5, 3.0) }, 0.10)
+    tone.put(mut out, 1.5, thump(46.0, 0.30), 0.95)
+    tone.put(mut out, 1.5, rustle(mut d, 1.8, 0.002, 0.34, 9), 0.20)
+    tone.put(mut out, 1.56, rustle(mut d, 2.2, 0.05, 0.6, 3), 0.05)
+    // The strips on their way: rustling paper.
+    for at in [4.6f64, 9.0] {
+        let paper = rustle(mut d, 1.6, 0.25, 0.45, 4)
+        for i in 0..paper.len() { paper[i] *= 1.0 + 0.6 * std.f64.sin(std.f64.TAU * 23.0 * i.to_f64() / tone.PER_SECOND) }
+        tone.put(mut out, at, paper, 0.06)
+    }
+    // A low hum while the numbers stand still.
+    tone.put(mut out, 5.6, drawn(4.6) { s => (std.f64.sin(std.f64.TAU * 41.0 * s) + 0.5 * std.f64.sin(std.f64.TAU * (61.5 + 0.6 * s) * s)) * std.f64.pow(std.f64.max(0.0, std.f64.sin(std.f64.PI * s / 4.6)), 1.5) }, 0.10)
+    // Lub, dub, from when the heart is whole.
+    let beat = 10.2f64
+    while beat < 29.6 {
+        let much = if beat < 13.0 || beat > 23.8 { 0.75 } else if beat < 21.0 { 0.42 } else { 0.25 }
+        tone.put(mut out, beat + 0.105, thump(52.0, 0.13), much)
+        tone.put(mut out, beat + 0.39, thump(66.0, 0.09), much * 0.7)
+        beat += 1.2
+    }
+    // Every letter of the dreams is a key.
+    for k in 0..std.num.min(starts.len(), LETTERS.len()) { for i in 0..LETTERS[k] { let much = 0.05 * (0.6 + 0.4 * d.next()); tone.put(mut out, starts[k] + i.to_f64() * 0.017, rustle(mut d, 0.03, 0.0005, 0.004, 1), much) } }
+    // The cards: a sweep, and seven snaps.
+    tone.put(mut out, 21.0, rustle(mut d, 0.9, 0.18, 0.22, 6), 0.12)
+    for i in 0u64..7 { tone.put(mut out, 21.16 + i.to_f64() * 0.045, rustle(mut d, 0.05, 0.0004, 0.007, 2), 0.22) }
+    // A low chord under the title.
+    for (high, much) in [(55.0f64, 1.0f64), (82.5, 0.6), (110.0, 0.4), (164.8, 0.18)] {
+        tone.put(mut out, 24.2, drawn(5.0) { s => much * std.f64.sin(std.f64.TAU * high * s) * std.f64.min(1.0, s / 1.6) * std.f64.min(1.0, (5.0 - s) / 1.2) }, 0.13)
+    }
+    let soft = tone.loud([std.f64.tanh(1.1 * x) for x in out], 0.89)
+    for i in 0u64..1600 { soft[soft.len() - 1 - i] *= i.to_f64() / 1600.0 }
+    soft
+}
+
+fn drawn(seconds: f64, f: f64 -> f64) -> Vec<f64> { [f(i.to_f64() / tone.PER_SECOND) for i in 0..(seconds * tone.PER_SECOND).to_u64()] }
+
+/// Comes within `rise` seconds and fades over `fall`.
+fn fading(s: f64, rise: f64, fall: f64) -> f64 { std.f64.min(1.0, s / rise) * std.f64.exp(-s / fall) }
+
+fn thump(high: f64, fall: f64) -> Vec<f64> { drawn(0.6) { s => std.f64.sin(std.f64.TAU * (high * s + high * 0.027 * (1.0 - std.f64.exp(-s / 0.03)))) * fading(s, 0.004, fall) } }
+
+/// Noise, duller the more neighbours are `mixed`, and always about as loud.
+fn rustle(mut d: page.Dice, seconds: f64, rise: f64, fall: f64, mixed: u64) -> Vec<f64> {
+    let n = (seconds * tone.PER_SECOND).to_u64()
+    let raw = [d.normal() for _ in 0..n + mixed]
+    let out: Vec<f64> = []
+    for i in 0..n {
+        let sum = 0.0f64
+        for k in 0..mixed { sum += raw[i + k] }
+        out.push(sum / std.f64.sqrt(mixed.to_f64()) * fading(i.to_f64() / tone.PER_SECOND, rise, fall))
+    }
+    out
+}

@@ -9,8 +9,9 @@
 namespace page
 
 /// A thing of `size` pixels in a room of `wide` by `high`. It starts with its middle at `x`, `y`. `falls` is how many
-/// pixels a round it gets faster, and `bounce` how much of its speed is left after a wall.
-pub struct Thrown { pub wide: f64, pub high: f64, pub size: f64, pub x: f64, pub y: f64, pub falls: f64 = 7.0, pub bounce: f64 = 0.72 }
+/// pixels a round it gets faster, and `bounce` how much of its speed is left after a wall. `vx` and `vy` are how fast it
+/// already goes when it's there, in pixels a round.
+pub struct Thrown { pub wide: f64, pub high: f64, pub size: f64, pub x: f64, pub y: f64, pub falls: f64 = 7.0, pub bounce: f64 = 0.72, pub vx: f64 = 0.0, pub vy: f64 = 0.0 }
 
 /// How much the corner is scaled, and how far its middle is from the edge of the box.
 const GRIP: f64 = 6.0
@@ -50,8 +51,8 @@ pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) 
         Cell { name: "$name-hh", start: HAND, low: 0.0, high: LONG, next: "var(--$name-h)" }
         Cell { name: "$name-x", start: t.x, low: 0.0, high: t.wide, next: "var(--$name-nx)" }
         Cell { name: "$name-y", start: t.y, low: 0.0, high: t.high, next: "var(--$name-ny)" }
-        Cell { name: "$name-vx", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hx) - var(--$name-x)) + (1 - var(--$name-in))*var(--$name-vx)*(1 - ${exact(1.0 + t.bounce)}*var(--$name-side))*(1 - .06*var(--$name-floor)))" }
-        Cell { name: "$name-vy", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hy) - var(--$name-y)) + (1 - var(--$name-in))*var(--$name-fall)*(1 - var(--$name-floor)*(1 + ${exact(t.bounce)}*var(--$name-hard)) - ${exact(1.0 + t.bounce)}*var(--$name-roof)))" }
+        Cell { name: "$name-vx", start: t.vx, low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hx) - var(--$name-x)) + (1 - var(--$name-in))*var(--$name-vx)*(1 - ${exact(1.0 + t.bounce)}*var(--$name-side))*(1 - .06*var(--$name-floor)))" }
+        Cell { name: "$name-vy", start: t.vy, low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hy) - var(--$name-y)) + (1 - var(--$name-in))*var(--$name-fall)*(1 - var(--$name-floor)*(1 + ${exact(t.bounce)}*var(--$name-hard)) - ${exact(1.0 + t.bounce)}*var(--$name-roof)))" }
         // The box stays where it is while it's held. Otherwise its corner goes with the thing.
         Cell { name: "$name-ox", start: t.x + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-ox) + (1 - var(--$name-in))*(var(--$name-nx) + ${exact(PALM)} - var(--$name-w)*${exact(GRIP)}))" }
         Cell { name: "$name-oy", start: t.y + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-oy) + (1 - var(--$name-in))*(var(--$name-ny) + ${exact(PALM)} - var(--$name-h)*${exact(GRIP)}))" }
@@ -62,9 +63,12 @@ pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) 
     }
     p.body.push("</div></div>")
     // In the hand it is where the hand is, now and not at the next round.
-    p.css(".$name-thing{position:absolute;left:-${exact(r)}px;top:-${exact(r)}px;width:${exact(t.size)}px;height:${exact(t.size)}px;transition:transform .1s linear;--$name-sx:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-ox-new) + var(--$name-w)*${exact(GRIP)} - ${exact(PALM)},${exact(t.wide - r)}) + (1 - var(--$name-in))*var(--$name-x-new));--$name-sy:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-oy-new) + var(--$name-h)*${exact(GRIP)} - ${exact(PALM)},${exact(t.high - r)}) + (1 - var(--$name-in))*var(--$name-y-new));transform:translate(calc(var(--$name-sx)*1px),calc(var(--$name-sy)*1px)) rotate(calc(var(--$name-sx)*${exact(57.3 / r)}deg))}")
+    // It's the number that glides and not the transform. Chrome moves a transform on another thread, and starts each
+    // glide from where the transform was some pictures ago, so that what falls keeps jumping back up.
+    for end in ["sx", "sy", "bx", "by"] { p.css("@property --$name-$end{syntax:\"<number>\";inherits:false;initial-value:0}") }
+    p.css(".$name-thing{position:absolute;left:-${exact(r)}px;top:-${exact(r)}px;width:${exact(t.size)}px;height:${exact(t.size)}px;transition:--$name-sx .1s linear,--$name-sy .1s linear;--$name-sx:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-ox-new) + var(--$name-w)*${exact(GRIP)} - ${exact(PALM)},${exact(t.wide - r)}) + (1 - var(--$name-in))*var(--$name-x-new));--$name-sy:calc(var(--$name-in)*clamp(${exact(r)},var(--$name-oy-new) + var(--$name-h)*${exact(GRIP)} - ${exact(PALM)},${exact(t.high - r)}) + (1 - var(--$name-in))*var(--$name-y-new));transform:translate(calc(var(--$name-sx)*1px),calc(var(--$name-sy)*1px)) rotate(calc(var(--$name-sx)*${exact(57.3 / r)}deg))}")
     p.css(".$name-hand:has(.$name-grip:active) :is(.$name-thing,.$name-box){transition:none}")
-    p.css(".$name-box{position:absolute;left:0;top:0;width:${exact(LONG)}px;height:${exact(LONG)}px;display:grid;grid-template:auto 1fr/auto 1fr;overflow:hidden;contain:strict;transform-origin:0 0;transform:translate(calc(var(--$name-ox-new)*1px),calc(var(--$name-oy-new)*1px)) scale(${exact(GRIP)});transition:transform .1s linear}")
+    p.css(".$name-box{position:absolute;left:0;top:0;width:${exact(LONG)}px;height:${exact(LONG)}px;display:grid;grid-template:auto 1fr/auto 1fr;overflow:hidden;contain:strict;transform-origin:0 0;--$name-bx:var(--$name-ox-new);--$name-by:var(--$name-oy-new);transform:translate(calc(var(--$name-bx)*1px),calc(var(--$name-by)*1px)) scale(${exact(GRIP)});transition:--$name-bx .1s linear,--$name-by .1s linear}")
     // Only the corner is there for the mouse, and nobody sees it.
     p.css(".$name-grip{width:${exact(HAND)}px;height:${exact(HAND)}px;min-width:20px;min-height:20px;max-width:${exact(LONG)}px;max-height:${exact(LONG)}px;resize:both;overflow:hidden;opacity:0;pointer-events:auto;clip-path:inset(calc(100% - 14px) 0 0 calc(100% - 14px))}.$name-grip:active{clip-path:none}.$name-box i{grid-area:2/2;width:0;height:0;view-timeline:--$name-right inline,--$name-down block}")
 }

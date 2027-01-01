@@ -33,6 +33,21 @@ fn exact(x: f64) -> str { spring.decimal((x * 1_000_000.0).round().to_i64(), 6) 
 /// round takes `every` seconds, at least 0.1: both halves need a picture, and a slow computer has fewer. Inside, `var(--name)` is the
 /// newest number.
 pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+    p.works(selector, running, every, steps, cells, false, inside)
+}
+
+/// The same, but what is inside stands beside the machine and not in it. A browser works out everything in a machine
+/// anew for each picture, which is too much for a whole page. Here only those that ask with `p.hears` are.
+pub fn Page.machine_beside(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+    for c in cells { p.css("@property --${c.name}-heard{syntax:\"<number>\";inherits:false;initial-value:${exact(c.start)}}@keyframes hear-${c.name}{from{--${c.name}-heard:${exact(c.high)}}to{--${c.name}-heard:${exact(c.low)}}}") }
+    p.works(selector, running, every, steps, cells, true, inside)
+}
+
+/// Gives the elements of `selector` the newest number of a cell of the machine beside them, as `var(--name-heard)`.
+/// Those in them don't get it.
+pub fn Page.hears(mut p: Page, selector: str, name: str) { p.css("$selector{animation:hear-$name linear both;animation-timeline:--$name-new-box}") }
+
+fn Page.works(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], beside: bool, inside: (mut Page) -> ()) {
     if every < 0.1 { p.wrong = "$selector: a round needs at least 0.1 seconds"; return }
     let n = cells.len()
     // Both numbers of all cells, and where they come back to.
@@ -66,11 +81,13 @@ pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps:
     p.css(".$m-box{position:absolute;left:0;top:0;width:9px;height:${LONG.to_u64()}px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.$m-box u{position:absolute;left:0;width:1px;height:0}")
     // Browsers cut places down to a 64th. Half of one more, and a number that has been cut stays as it is.
     for c in cells { for end in ["", "-new"] { p.css(".$m-${c.name}$end{top:calc((var(--${c.name}$end) - ${exact(c.low)})*${exact(LONG / (c.high - c.low))}px + .0078px);view-timeline:--${c.name}$end-box block}") } }
-    p.body.push("$open<div class=$m><div class=$m-scope><div class=$m-up><div class=$m-old><div class=$m-steps><div class=$m-new><div class=$m-box>")
+    p.body.push(if beside { "$open<div class=$m-scope><div class=$m><div class=$m-up>" } else { "$open<div class=$m><div class=$m-scope><div class=$m-up>" })
+    p.body.push("<div class=$m-old><div class=$m-steps><div class=$m-new><div class=$m-box>")
     for name in names { p.body.push("<u class=$m-$name></u>") }
     p.body.push("</div>")
+    if beside { p.body.push("</div></div></div></div></div>") }
     inside(mut p)
-    p.body.push("</div></div></div></div></div></div></$tag>")
+    p.body.push(if beside { "</div></$tag>" } else { "</div></div></div></div></div></div></$tag>" })
 }
 
 /// A number that an element hears from somewhere inside it, always from `low` to `high`.

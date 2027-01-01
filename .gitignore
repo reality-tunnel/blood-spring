@@ -1,12 +1,9 @@
 .blood/
 /make*
-__pycache__/
 node_modules/
 /film/
 demo/*.mp4
 demo/*.scene
 demo/inline.html
 *.new
-browser/exact_*.json
-browser/clicks.json
 /.site/

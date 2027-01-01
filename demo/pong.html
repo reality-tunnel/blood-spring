@@ -20,16 +20,18 @@ body { margin: 0; display: grid; justify-items: center; align-content: center; m
 form { display: grid; justify-items: center; gap: 14px } .field { position: relative; z-index: 1; user-select: none; -webkit-user-select: none }
 @property --points { syntax: '<integer>'; inherits: false; initial-value: 0 }
 @property --gone { syntax: '<integer>'; inherits: true; initial-value: 0 } @property --done { syntax: '<integer>'; inherits: true; initial-value: 0 }
+/* The numbers glide and not the transforms, which Chrome would start from an old place each time. */
+@property --lean { syntax: '<number>'; inherits: false; initial-value: 0 } @property --glide-x { syntax: '<number>'; inherits: false; initial-value: 0 } @property --glide-y { syntax: '<number>'; inherits: false; initial-value: 0 }
 /* The closer the end, the less it holds still. */
-.field { --gone: var(--broke); --done: var(--beat) } .court { position: relative; width: 720px; height: 420px; cursor: none; touch-action: none; rotate: calc(var(--tilt)*1deg); transition: rotate .12s linear; animation: shake .23s linear infinite }
+.field { --gone: var(--broke); --done: var(--beat) } .court { position: relative; width: 720px; height: 420px; cursor: none; touch-action: none; --lean: var(--tilt); rotate: calc(var(--lean)*1deg); transition: --lean .12s linear; animation: shake .23s linear infinite }
 @keyframes shake { 0%, to { translate: 0 } 20% { translate: calc(var(--heat)*var(--heat)*5px) calc(var(--heat)*var(--heat)*-4px) } 45% { translate: calc(var(--heat)*var(--heat)*-6px) calc(var(--heat)*var(--heat)*2px) } 70% { translate: calc(var(--heat)*var(--heat)*2px) calc(var(--heat)*var(--heat)*5px) } }
 .table, .net, .shards { position: absolute; inset: 0 } .shards { overflow: clip; border-radius: 12px }
 .shards i { position: absolute; width: 72.600px; height: 70.600px; background: radial-gradient(closest-side, color-mix(in oklab, #3a0d16, #8f1a2c calc(var(--heat)*70%)), #22070d) 0 0/720px 420px }
 .net { left: 359px; width: 2px; background: repeating-linear-gradient(#f3e9d840 0 12px, #0000 12px 24px); inset: 0 auto 0 359px }
 .bat { position: absolute; left: 22px; top: -44px; width: 12px; height: 88px; border-radius: 6px; background: #ff5a36; transform: translateY(calc(var(--bat)*1px)) }
-.them { left: auto; right: 22px; background: #c9a99f; transform: translateY(calc(var(--cpu-new)*1px)); transition: transform .1s linear }
+.them { left: auto; right: 22px; background: #c9a99f; --glide-y: var(--cpu-new); transform: translateY(calc(var(--glide-y)*1px)); transition: --glide-y .1s linear }
 /* It is worked out ten times a second, and goes straight from one place to the next. */
-.ball { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #fff3cf; box-shadow: 0 0 24px #ffb35c; transform: translate(calc(var(--x-new)*1px), calc(var(--y-new)*1px)); transition: transform .1s linear }
+.ball { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #fff3cf; box-shadow: 0 0 24px #ffb35c; --glide-x: var(--x-new); --glide-y: var(--y-new); transform: translate(calc(var(--glide-x)*1px), calc(var(--glide-y)*1px)); transition: --glide-x .1s linear, --glide-y .1s linear }
 .score { position: absolute; top: 18px; width: 120px; font: 72px/1 ui-serif, Georgia, serif; color: #f3e9d84d } .mine { --points: var(--us-new); counter-reset: points var(--points); right: 400px; text-align: right } .other { --points: var(--them-new); counter-reset: points var(--points); left: 400px } .score::before { content: counter(points) }
 /* One who plays it hard leaves a streak. */
 .ball::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #ff5a36; z-index: -1; transform: translate(calc(var(--vx-new)*-.7px), calc(var(--vy-new)*-.7px)); filter: blur(5px); opacity: .7 }

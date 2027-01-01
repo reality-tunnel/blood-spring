@@ -1,0 +1,65 @@
+/// What the sounds here share. The hard parts are in Blood's own `audio`.
+namespace tone
+
+pub const PER_SECOND: f64 = 32000.0
+
+/// A WAV file as one channel from -1 to 1. Only our rate, which on a Mac is
+/// `afconvert -f WAVE -d LEI16@32000 cat.ogg cat.wav`.
+pub fn read(file: [u8]) -> Vec<f64> fails { audio.Error } {
+    let clip = audio.decode_wav_mono(file)?
+    if clip.sample_rate != 32000 { fail audio.Error { detail: "a sound needs 32000 samples a second, this has ${clip.sample_rate}" } }
+    [x.to_f64() for x in clip.samples]
+}
+
+pub fn small(y: [f64]) -> Vec<f32> { [x.to_f32() for x in y] }
+
+pub fn wav(y: [f64]) -> Vec<u8> fails { audio.Error } { audio.encode_wav_mono_i16(small(y), 32000)? }
+
+/// A sound as the address of itself, for `<audio src>`.
+pub fn address(y: [f64]) -> str fails { audio.Error } { "data:audio/wav;base64,${std.enc.base64_str(wav(y)?, .Standard)}" }
+
+/// A page that only plays its sound, for `Page.sounds`.
+pub fn html(name: str, y: [f64]) -> str fails { audio.Error } { "<!doctype html><title>$name</title><audio autoplay src=\"${address(y)?}\"></audio>" }
+
+/// So many times as long, at the same pitch.
+pub fn longer(y: [f64], times: f64) -> Vec<f64> { [x.to_f64() for x in audio.phase_vocoder_stretch(small(y), times.to_f32())] }
+
+/// As loud as said at its loudest moment.
+pub fn loud(y: [f64], top: f64) -> Vec<f64> {
+    let most = 1.0e-9f64
+    for x in y { most = std.f64.max(most, x.abs()) }
+    [x * top / most for x in y]
+}
+
+/// Lays a sound over another from `at` seconds on. What is too long is cut off.
+pub fn put(mut out: Vec<f64>, at: f64, y: [f64], much: f64) {
+    let from = (at * PER_SECOND).to_u64()
+    for i in 0..y.len() { if from + i < out.len() { out[from + i] += much * y[i] } }
+}
+
+pub fn silence(seconds: f64) -> Vec<f64> { [0.0 for _ in 0..(seconds * PER_SECOND).to_u64()] }
+
+/// One call out of a recording: without the hum of the room, the quiet before and after, and clicks at its ends.
+pub fn call(x: [f64]) -> Vec<f64> {
+    let high = audio.Hp4.new(170.0, 32000.0)
+    let y: Vec<f64> = []
+    for v in x { y.push(high.step(v.to_f32()).to_f64()) }
+    let step: u64 = 160
+    let parts = [plainly(y[k * step..(k + 1) * step]) for k in 0..y.len() / step]
+    let top = 0.0f64
+    for p in parts { top = std.f64.max(top, p) }
+    let (from, to) = (0u64, parts.len())
+    while from < to && parts[from] < 0.04 * top { from += 1 }
+    while to > from && parts[to - 1] < 0.04 * top { to -= 1 }
+    let out: Vec<f64> = [y[i] for i in from * step..to * step]
+    let n = out.len()
+    for i in 0..n { out[i] *= std.f64.min(1.0, std.num.min(i, n - 1 - i).to_f64() / 480.0) }
+    loud(out, 0.7)
+}
+
+/// How loud something is on the whole.
+fn plainly(x: [f64]) -> f64 {
+    let sum = 0.0f64
+    for v in x { sum += v * v }
+    std.f64.sqrt(sum / std.num.max(1, x.len()).to_f64())
+}

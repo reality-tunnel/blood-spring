@@ -26,22 +26,24 @@ gather *folders:
 # The trailer as a film with sound: demo/trailer.mp4. PLAYWRIGHT is the folder of playwright-core.
 film: (page "trailer")
     rm -rf film && for a in 0 5 10 15 20 25; do node browser/film.mjs demo/trailer.html film 30 60 $a $((a+5)) & done; wait
-    uv run -q --with numpy python3 browser/sound.py film/sound.wav
+    blood build trailersound.main --opt 3 -o maketrailersound && ./maketrailersound demo/trailer.html > film/sound.wav
     ffmpeg -y -v error -framerate 60 -i film/%05d.jpg -i film/sound.wav -c:v libx264 -preset slow -crf 20 -vf scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 192k -movflags +faststart -af loudnorm=I=-16:TP=-1.2:LRA=11 -ar 48000 -shortest demo/trailer.mp4
-
-# The corners of a scene in the browsers, against an independent calculation.
-check name moments="100":
-    ./make{{name}} scene > demo/{{name}}.scene
-    uv run -q --with numpy python3 browser/exact_scene.py {{name}} {{moments}}
-    node browser/check_scene.mjs {{name}}
 
 # Puts the pages online: https://reality-tunnel.github.io/blood-spring/
 site:
     rm -rf .site && git worktree prune && git worktree add --detach .site
-    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/flow.html ../demo/wave.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../assets/share*.jpg ../assets/icon.png . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
+    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/flow.html ../demo/wave.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../demo/radio*.html ../assets/share*.jpg ../assets/icon.png . && cp -r ../demo/songs . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
     git worktree remove --force .site && git branch -D gh-pages-new
 
 # The pictures for links, one for each page, in assets/. PLAYWRIGHT is the folder of playwright-core.
 share: (page "card")
     node browser/still.mjs demo/card.html assets/share.jpg 1280 640 && rm demo/card.html
     node browser/share.mjs
+
+# The mast that plays the first song on the radio at night and jazz by day: demo/radio.html and its two songs.
+radio:
+    blood build radio.main --opt 3 -o makeradio
+    ./makeradio scene > demo/radio.new && mv demo/radio.new demo/radio.html
+    ./makeradio night demo/songs/largo.flac > demo/radio.new && mv demo/radio.new demo/radio-night.html
+    ./makeradio day demo/songs/tiger.flac > demo/radio.new && mv demo/radio.new demo/radio-day.html
+    ./makeradio off > demo/radio-off.html
