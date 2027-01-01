@@ -1,0 +1,114 @@
+/// 20,000 notifications. 200 cards move one by one, then the camera draws back until a card is 20px
+/// wide, and the other 19,800 come in 198 clumps of 100. Chrome can't move 20,000 parts smoothly, but
+/// it can move 400 that hold 20,000 cards.
+namespace zoom
+
+const CLUMPS: u64 = 198
+const EACH: u64 = 100
+/// The places of the cards in a clump come from this many layouts.
+const LAYOUTS: u64 = 8
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("20,000 notifications", draw) } }
+
+fn draw(mut p: page.Page) {
+    let d = page.Dice { state: 11 }
+    // 18 columns and 11 rows, each clump a little out of place, the nearest to the middle first.
+    let spots: Vec<(f64, f64)> = [(((i % 18).to_f64() - 8.5) * 61.0 + d.within(-15.0, 15.0), ((i / 18).to_f64() - 5.0) * 54.0 + d.within(-9.0, 9.0)) for i in 0..CLUMPS]
+    spots.sort_by({ (a: (f64, f64), b: (f64, f64)) -> std.Ordering => notify.nearer(a, b) })
+    let apps = known()
+    let say = messages(apps, CLUMPS * EACH)
+
+    p.css(notify.LOOK)
+    p.css(LOOK)
+    for i in 0..apps.len() { p.css(".${letter(i)} { --h: ${notify.hue(apps[i].1)} } .${letter(i)}::before { content: '${apps[i].0}' } .${letter(i)}::after { content: '${apps[i].1}' }") }
+    for k in 0..LAYOUTS { layout(mut p, k, mut d) }
+    notify.controls(mut p)
+    p.opens("calm", "pull: 5200; link: 5200; drag: 7; stiff: 0.0012")
+    p.opens("urgent", "like: .calm; time: 1400ms")
+    p.opens("panic", "like: .calm; time: 700ms")
+    p.closes("", "pull: 9000; link: 9000; drag: 12.5; stiff: 0.002")
+    p.div(".stage") { p =>
+        p.scene(".scene", size: "1080px 600px", perspective: "1000px") { p =>
+            // A clump is as large as it is seen, because the browser keeps a picture of it in that size.
+            for back in 0..CLUMPS {
+                let i = CLUMPS - 1 - back
+                let (x, y) = spots[i]
+                // The first hang on the outermost of the 200 cards, the others on two further in.
+                p.part(".k$i.clump.q${i % LAYOUTS}", at: "488px 269px", size: "104px 62px", closed: "translate(0px, 6px) rotate(0deg) scale(0.4)", open: "translate(${page.tenth(x)}px, ${page.tenth(y)}px) rotate(${page.tenth(d.within(-16.0, 16.0))}deg) scale(1)", follows: if i < 8 { ".n${160 + i * 5}" } else { notify.nearest(spots, i, "k") }) { p =>
+                    p.div(".z") { p => for (app, text) in say[i * EACH..i * EACH + EACH] { p.html("<p class=${letter(app)}>${page.escaped(text)}") } }
+                }
+            }
+            // The camera draws back when the wave reaches the last clump.
+            p.part(".camera", size: "1080px 600px", closed: "translateZ(0px)", open: "translateZ(-7333px)", follows: ".k${CLUMPS - 1}") { p =>
+                notify.phone(mut p, "20,000 notifications")
+                notify.cards(mut p, 200, "You have 20,000 notifications")
+            }
+        }
+    }
+}
+
+/// Every app once, with its icon.
+fn known() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in notify.SAY.lines() {
+        let part = line.split("|")
+        let new = true
+        for a in out { if a.1 == part[1] { new = false } }
+        if new { out.push((part[0].clone(), part[1].clone())) }
+    }
+    out
+}
+
+/// The class of an app: A to Z, then aA, aB and so on.
+fn letter(i: u64) -> str {
+    let all = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if i < 26 { all[i..i + 1].clone() } else { "a${all[i - 26..i - 25]}" }
+}
+
+/// `n` messages, each with its app, and no two the same.
+fn messages(apps: [(str, str)], n: u64) -> Vec<(u64, str)> {
+    let d = page.Dice { state: 9 }
+    let who = notify.WHO.split(" ")
+    let things = notify.THINGS.split(";")
+    let kinds = notify.MORE.lines()
+    let seen = std.Set.new<str>()
+    let out: Vec<(u64, str)> = []
+    while out.len() < n {
+        let line = kinds[d.pick(kinds.len())].split("|")
+        let w = d.pick(who.len())
+        let minute = d.pick(60)
+        let text = line[1 + d.pick(line.len() - 1)].replace("{w}", who[w]).replace("{v}", who[(w + 1 + d.pick(who.len() - 1)) % who.len()]).replace("{t}", things[d.pick(things.len())])
+            .replace("{n}", "${d.pick(398) + 2}").replace("{h}", "${d.pick(12) + 1}").replace("{m}", if minute < 10 { "0$minute" } else { "$minute" })
+        let whole = "${line[0]}|$text"
+        if seen.contains(whole) { continue }
+        seen.insert(whole)
+        for i in 0..apps.len() { if apps[i].1 == line[0] { out.push((i, text.clone())) } }
+    }
+    out
+}
+
+/// 100 places in a clump, each where there is room.
+fn layout(mut p: page.Page, k: u64, mut d: page.Dice) {
+    let spots: Vec<(f64, f64)> = []
+    for i in 0..EACH {
+        let best = (0.0f64, 0.0f64)
+        let most = -1.0f64
+        for _ in 0u64..6 {
+            let spot = (d.within(0.0, 688.0), d.within(0.0, 474.0))
+            let room = 1.0e9f64
+            for q in spots { room = std.f64.min(room, notify.far(((spot.0 - q.0) / 2.4, spot.1 - q.1))) }
+            if room > most { most = room; best = spot }
+        }
+        spots.push(best)
+        p.css(".q$k p:nth-child(${i + 1}) { left: ${best.0.round().to_i64()}px; top: ${best.1.round().to_i64()}px; rotate: ${d.within(-9.0, 9.0).round().to_i64()}deg }")
+    }
+}
+
+const LOOK: str = "
+.camera { pointer-events: none }
+.clump { will-change: transform; contain: strict }
+/* A card is one element: its icon and the name of its app are pseudo-elements. */
+.z { position: absolute; left: 0; top: 0; width: 860px; height: 520px; transform-origin: 0 0; transform: scale(.12093, .11923) }
+.z p { position: absolute; margin: 0; box-sizing: border-box; width: 172px; height: 46px; padding: 18px 6px 0 41px }
+.z p::after { font-weight: 700 }
+"

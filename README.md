@@ -77,4 +77,14 @@ The catch with plain CSS transitions is that reversing one mid-flight kills its 
 
 You need Blood 0.0.28 and [just](https://github.com/casey/just).
 
-More on the [`demos`](../../tree/demos) branch: a map that unfolds, 20,000 notifications, and a GPT that tells its own life story.
+## More demos
+
+This branch has everything on `main`, and:
+
+- **[life](demo/life.html)**: a GPT with 4,656 parameters that learned nine sentences about itself and tells its life story. On the last page it gets too warm and forgets its words.
+- **[map](demo/map.html)**: six hinged panels that spring open. You can turn it around halfway.
+- **[notify](demo/notify.html)**: 200 notifications burst out of a phone.
+- **[zoom](demo/zoom.html)**: 20,000 of them.
+- `gpt/every.txt`: the same GPT, trained on every kind of line instead of functions only. Try `just page dream`, then `./makedream gpt/every.txt 40 0.5`. It says things like `if !std.push_u32() { return }`. (It puts an `fn` in front of everything. Ignore that.)
+
+`just page life` builds the first one, and so on.

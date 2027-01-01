@@ -1,0 +1,121 @@
+/// What 20,000 notifications have to say.
+namespace notify
+
+/// The icon, the app and the message.
+const SAY: str = "🔔|Notifications|You have 200 notifications
+🧊|Fridge|The door is open
+🧊|Fridge|The door is closed
+🧊|Fridge|Are you going to eat that?
+🍞|Toaster|Toast is ready
+🍞|Toaster|Toast is getting cold
+🍞|Toaster|A firmware update is ready. Restart toaster?
+💬|Group chat|Sam is typing…
+💬|Group chat|Sam stopped typing
+💬|Group chat|Sam is typing…
+💬|Group chat|Kim changed the group name to \"ok\"
+💬|Group chat|47 people liked \"ok\"
+💬|Group chat|You were added to \"Group chat 2\"
+📅|Calendar|Meeting in 10 minutes
+📅|Calendar|Meeting to plan the meeting
+📅|Calendar|This could have been an email
+📧|Mail|This could have been a meeting
+📧|Mail|Re: Re: Re: Fwd: Re: lunch
+📧|Mail|Please ignore my last email
+📧|Mail|Recall: Please ignore my last email
+📧|Mail|Kim replied to all
+📧|Mail|Please stop replying to all
+📧|Mail|You unsubscribed. Confirm by newsletter
+⏰|Reminder|Remember the thing
+⏰|Reminder|What was the thing?
+⏰|Reminder|Turn off reminders
+👟|Steps|You are 9,994 steps short
+👟|Steps|Was that a step?
+👟|Steps|Sitting streak: 5 hours. New record!
+⌚|Watch|Time to stand up
+⌚|Watch|Time to sit down
+⌚|Watch|Breathe
+⌚|Watch|You forgot to breathe
+🌧️|Weather|It is raining on you
+☀️|Weather|You missed the sun
+🚪|Doorbell|Someone is at the door
+🚪|Doorbell|It was a leaf
+🚪|Doorbell|The leaf is back
+🤖|Vacuum|I am stuck
+🤖|Vacuum|I am under the sofa. It is nice here
+🤖|Vacuum|Please don't look for me
+🔋|Battery|80% left
+🔋|Battery|79% left
+🔋|Battery|Notifications are using your battery
+📦|Parcel|Your parcel is 9 stops away
+📦|Parcel|Your parcel is 11 stops away
+📦|Parcel|Delivered to: a bush
+📷|Photos|On this day in 2016: a blurry foot
+📷|Photos|We made a film from your receipts
+🎵|Music|You played one sad song. Are you okay?
+🦉|Lessons|Your streak misses you
+🦉|Lessons|We know where you sleep
+💳|Bank|You bought coffee
+💳|Bank|You bought coffee
+💳|Bank|Do you own a coffee shop?
+🐱|Cat feeder|The cat has eaten
+🐱|Cat feeder|The cat says it hasn't
+🔐|Security|New sign-in from: you
+🔐|Security|Was this you?
+🔐|Security|Are you sure?
+🔑|Passwords|Your password expires in 400 days
+🍪|Cookies|We value your privacy (1/312)
+⬆️|Update|Installing 1 of 1
+⬆️|Update|Installing 2 of 1
+⭐|Rating|Enjoying notifications? Rate them!
+⭐|Rating|How was rating us?
+🧘|Calm|Relax. RELAX.
+🧘|Calm|Your quiet time starts now
+🌱|Plant|I am thirsty
+🌱|Plant|Never mind
+💡|Lamp|I am on
+💡|Lamp|I am off
+💡|Lamp|I am on
+👻|Unknown|No message
+📈|Stocks|Up
+📉|Stocks|Down
+🎂|Birthdays|It is someone's birthday
+🎂|Birthdays|It was yesterday
+👵|Mum|Did you get my message?
+👵|Mum|Call me. Nothing is wrong
+👵|Mum|👍👍👍👍
+🛏️|Sleep|You would be asleep by now
+📵|Focus mode|Focus mode is on!
+📵|Focus mode|Still on!
+📵|Focus mode|How is the focus going?"
+
+/// More messages for each app, with gaps: w and v are names, t a thing, n, h and m numbers.
+const MORE: str = "Group chat|{w} is typing…|{w} liked \"{t}\"|{w} left. {v} is typing…|{w}: did anyone see {t}?|{w}: not again, {v}|{w} added {v}
+Mail|Re: Re: {t}|{w}: about {t}|{w} replied to all {n} people|Fwd: {t} ({n})|{w}, last chance: {t}!
+Calendar|{w}: {t}, in {n} min|{w} moved {t} to {h}:{m}|{w} declined {t}
+Reminder|Ask {w} about {t}|Remind {w} at {h}:{m}|Do not think about {t}
+Fridge|{w} took {t}|Door open for {n} minutes|{t}: {n} days old
+Toaster|Toast {n} is ready|{w} wants toast number {n}|Update {h}.{m}.{n} failed
+Steps|{n} steps to {t}|{w} walked {n} steps more
+Watch|Stand up, {w}. {n} minutes!|Pulse {n} near {t}
+Weather|{n} drops of rain at {h}:{m}|{w} took your umbrella
+Doorbell|{w} is at the door|{t} is at the door. {n} rings
+Vacuum|I ate {t}|Stuck on {t} since {h}:{m}|{w}, I found {t}
+Battery|Low since {h}:{m}|{w} is at {n}%
+Parcel|{t} is {n} stops away|Left {t} with {w}
+Photos|{w} and {t}, {n} photos|{n} blurry photos of {w}
+Lessons|{w} passed you by {n} points|Say \"{t}\" {n} times
+Bank|You sent {w} $${n}|{w} paid for {t}: $${n}
+Cat feeder|The cat ate {t}|Meal {n} at {h}:{m}
+Security|{w} signed in at {h}:{m}|Was {t} you, {w}?
+Update|Installing {n} of {m}|{t} {h}.{m} is ready
+Rating|Rate {t}, {w}!|{w} gave you {h} stars of {n}
+Plant|{w} forgot me for {n} days|I like {t}, {w}
+Lamp|On at {h}:{m}|{w} turned me off {n} times
+Birthdays|{w} turns {n}|{t} turns {n}
+Sleep|{h} h {m} min, {w} snored
+Music|{w} played it {n} times
+Stocks|{t} up {n}%|{t} down {n}%"
+
+const WHO: str = "Sam Kim Ada Bo Cleo Dee Eli Fay Gus Hal Ivy Jo Kai Liv Max Nia Oz Pia Quin Ray Sol Tia Uma Vic Wes Xi Yan Zoe Mum Dad"
+
+const THINGS: str = "lunch;the plan;the other plan;Friday;your sock;the budget;a potato;the invoice;the moon;page 7;the cat;nothing;the printer;soup;the password;a spoon;the logo;Monday;your bike;the stairs"

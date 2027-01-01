@@ -1,0 +1,10 @@
+namespace gpt
+
+test "it knows its life by heart, also with the numbers as printed" {
+    let a = alphabet()
+    let shape = Shape { letters: a.size(), places: longest() + 1 }
+    let p = provide { std.tasks.PoolTasks } { train(shape, [a.page(n) for n in 0..LIFE.len()], 1500, 1) }
+    assert p.len() % 16 == 0
+    let short: Vec<f64> = [thousandths(x).to_f64() / 1000.0 for x in p]
+    for n in 0..LIFE.len() { assert tell(shape, short, a, n) == LIFE[n] }
+}

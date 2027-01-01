@@ -1,7 +1,7 @@
 # Pages are written in Blood, in demo/ and gpt/. `just page cards` writes demo/cards.html.
 
 page name:
-    blood build {{name}}.main --opt 3 -o make{{name}}
+    blood build {{ if name == "life" { "gpt" } else { name } }}.main --opt 3 -o make{{name}}
     ./make{{name}} > demo/{{name}}.new && mv demo/{{name}}.new demo/{{name}}.html
 
 all: (page "cards") (page "dream") (page "trailer") hero

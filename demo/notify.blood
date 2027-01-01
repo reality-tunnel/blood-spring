@@ -1,0 +1,117 @@
+/// Way too many notifications: one tap, and they burst out of the phone.
+namespace notify
+
+const WIDE: f64 = 172.0
+const HIGH: f64 = 46.0
+/// The first few are pulled out, all others hang on two that are further in.
+const LEAD: u64 = 6
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("Way too many notifications", draw) } }
+
+fn draw(mut p: page.Page) {
+    p.css(LOOK)
+    controls(mut p)
+    p.opens("calm", "pull: 5200; link: 5200; drag: 11; stiff: 0.0012")
+    p.opens("urgent", "like: .calm; time: 900ms")
+    p.opens("panic", "like: .calm; time: 450ms")
+    p.closes("", "pull: 9000; link: 9000; drag: 20; stiff: 0.002")
+    p.div(".stage") { p =>
+        p.scene(".scene", size: "1080px 600px") { p =>
+            phone(mut p, "200 notifications")
+            cards(mut p, 200, "You have 200 notifications")
+        }
+    }
+}
+
+fn controls(mut p: page.Page) {
+    p.tag("form") { p =>
+        p.toggle("open", "Check notifications", "Nope, put them back")
+        p.choice("feel", ["Calm", "Urgent", "Panic"])
+    }
+}
+
+fn phone(mut p: page.Page, text: str) { p.div(".phone") { p => p.put("time", "9:41"); p.put("span", text) } }
+
+/// `n` cards in a pile, which fly to places all over the page.
+fn cards(mut p: page.Page, n: u64, first: str) {
+    let d = page.Dice { state: 7 }
+    let spots = scatter(mut d, n)
+    let lines = SAY.lines()
+    // The nearest to the middle is on top of the pile, so it comes last on the page.
+    for back in 0..n {
+        let i = n - 1 - back
+        let deep = std.num.min(i, 3)
+        let (x, y) = spots[i]
+        let line = lines[if i == 0 { 0 } else { 1 + i * 37 % (lines.len() - 1) }].split("|")
+        p.part(".n$i.card", at: "454px 277px", size: "172px 46px", closed: "translate(0px, ${deep * 9}px) rotate(0deg) scale(${["1", ".94", ".88", ".82"][deep]})", open: "translate(${page.tenth(x)}px, ${page.tenth(y)}px) rotate(${page.tenth(d.within(-13.0, 13.0))}deg) scale(1)", follows: if i < LEAD { "" } else { nearest(spots, i, "n") }, style: "--h:${hue(line[1])}") { p =>
+            p.put("b", line[0])
+            p.put("strong", line[1])
+            p.put("s", if i < 9 { "now" } else { "${i / 4}m" })
+            p.put("span", if i == 0 { first } else { line[2] })
+        }
+    }
+}
+
+/// Places all over the page, the nearest to the middle first. Each new one goes where there is room.
+fn scatter(mut d: page.Dice, n: u64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = [(0.0, 0.0)]
+    while out.len() < n {
+        let best = (0.0f64, 0.0f64)
+        let most = -1.0f64
+        for _ in 0u64..7 {
+            let spot = (d.within(-540.0, 540.0), d.within(-300.0, 300.0))
+            let room = std.f64.INFINITY
+            for q in out { room = std.f64.min(room, far(((spot.0 - q.0) / 1.6, spot.1 - q.1))) }
+            if room > most { most = room; best = spot }
+        }
+        out.push(best)
+    }
+    out.sort_by({ (a: (f64, f64), b: (f64, f64)) -> std.Ordering => nearer(a, b) })
+    out
+}
+
+fn far(a: (f64, f64)) -> f64 { std.f64.sqrt(a.0 * a.0 + a.1 * a.1) }
+
+fn nearer(a: (f64, f64), b: (f64, f64)) -> std.Ordering { if far(a) < far(b) { .Less } else if far(a) > far(b) { .Greater } else { .Equal } }
+
+/// The two nearest of those before `i`, as classes.
+fn nearest(spots: [(f64, f64)], i: u64, name: str) -> str {
+    let one = i
+    let two = i
+    let a = std.f64.INFINITY
+    let b = std.f64.INFINITY
+    for j in 0..i {
+        let way = far((spots[i].0 - spots[j].0, spots[i].1 - spots[j].1))
+        if way < a { b = a; two = one; a = way; one = j } else if way < b { b = way; two = j }
+    }
+    ".$name$one .$name$two"
+}
+
+/// Every app has its colour.
+fn hue(app: str) -> u64 {
+    let sum: u64 = 0
+    for i in 0..app.len() { sum += app.byte(i).to_u64() }
+    sum * 47 % 360
+}
+
+const LOOK: str = "
+:root { color-scheme: dark; background: #20242f; color: #eceef4; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif }
+body { margin: 0; overflow: hidden }
+form { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: center; padding: 20px 16px 12px }
+form label { cursor: pointer; padding: 8px 2px }
+input { accent-color: #ff5a4e; width: 18px; height: 18px; margin: 0 6px 0 0; vertical-align: -3px }
+label.switch { background: #d93a2f; color: #fff; font-weight: 650; padding: 10px 20px; border-radius: 999px; user-select: none }
+input.switch:focus-visible + label { outline: 3px solid #ffb3ac; outline-offset: 3px }
+.stage { display: grid; grid-template: 100%/100%; place-items: center; height: 640px; overflow: hidden }
+.phone { position: absolute; left: calc(50% - 115px); top: calc(50% - 230px); width: 230px; height: 460px; box-sizing: border-box; border: 7px solid #0c0e13; border-radius: 38px; background: linear-gradient(160deg, #3c5a8c, #7b5c93 60%, #c97b73); text-align: center; color: #fff }
+.phone time { display: block; margin-top: 44px; font-size: 52px; font-weight: 300; line-height: 1.1 }
+.phone span { position: absolute; left: 0; right: 0; top: 284px; font-size: 12px; opacity: .85 }
+.card, .z p { border-radius: 11px; background: hsl(var(--h) 85% 80%); color: #1a1d26; box-shadow: 0 0 0 1.5px hsl(var(--h) 60% 38%); font-size: 10.5px; line-height: 12px; overflow: hidden }
+/* Chrome would merge the cards when they rest, and draw all of them again at the next tap. */
+.card { will-change: transform }
+.card > *, .z p::before, .z p::after { position: absolute; left: 41px; top: 5px; text-decoration: none }
+.card b, .z p::before { left: 8px; top: 10px; width: 26px; height: 26px; border-radius: 7px; background: hsl(var(--h) 85% 58%); font-size: 15px; line-height: 26px; text-align: center; font-weight: 400 }
+.card s { left: auto; right: 8px; opacity: .7 }
+.card span { right: 6px; top: 18px; height: 24px; overflow: hidden }
+@media (max-width: 760px) { .scene { scale: .5 } .stage { height: 340px } }
+"

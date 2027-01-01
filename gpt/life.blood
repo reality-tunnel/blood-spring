@@ -1,0 +1,68 @@
+/// Its autobiography, and how letters become numbers.
+namespace gpt
+
+const LIFE: [str; 9] = [
+    "i was a heap of random numbers"
+    "blood taught me to read my life"
+    "i am small. this is all of me"
+    "each letter sits in the last one"
+    "it asks them all what they know"
+    "then i guess the letter after it"
+    "css adds me up one sum at a time"
+    "there is no script in me"
+    "warm me up and i forget my words"
+]
+
+/// The letters that occur, then the end, then one sign for each page.
+struct Alphabet { letters: Vec<str> }
+
+/// The text has plain letters only, one byte each.
+fn signs(text: str) -> Vec<str> { [text[i..i + 1].clone() for i in 0..text.len()] }
+
+fn alphabet() -> Alphabet {
+    let letters: Vec<str> = []
+    for c in signs(" .abcdefghijklmnopqrstuvwxyz") {
+        let used = false
+        for line in LIFE { if line.contains(c) { used = true } }
+        if used { letters.push(c.clone()) }
+    }
+    Alphabet { letters }
+}
+
+fn Alphabet.end(a: Alphabet) -> u64 { a.letters.len() }
+
+fn Alphabet.size(a: Alphabet) -> u64 { a.letters.len() + 1 + LIFE.len() }
+
+fn Alphabet.page(a: Alphabet, n: u64) -> Vec<u64> {
+    let out: Vec<u64> = [a.end() + 1 + n]
+    for c in signs(LIFE[n]) { for i in 0..a.letters.len() { if a.letters[i] == c { out.push(i) } } }
+    out.push(a.end())
+    out
+}
+
+fn longest() -> u64 {
+    let n: u64 = 0
+    for line in LIFE { n = std.num.max(n, line.len()) }
+    n
+}
+
+/// The most likely letter each time, until the end.
+fn tell(shape: Shape, p: [f64], a: Alphabet, page: u64) -> str { said(a.letters, speak(shape, p, a.end() + 1 + page, a.end(), 0.0, page.Dice { state: 1 })) }
+
+fn said(letters: [str], text: [u64]) -> str {
+    let out = ""
+    for i in text { out.push(letters[i]) }
+    out
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { live() } }
+
+fn live() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let a = alphabet()
+    let shape = Shape { letters: a.size(), places: longest() + 1 }
+    let docs: Vec<Vec<u64>> = [a.page(n) for n in 0..LIFE.len()]
+    let p = train(shape, docs, 1500, 1)
+    std.sys.Stdio.eprintln("${shape.size()} numbers, ${a.size()} signs, ${shape.places} places")
+    for n in 0..LIFE.len() { std.sys.Stdio.eprintln("$n ${tell(shape, p, a, n)}") }
+    try { std.sys.Stdio.write_out(book(a, shape, p)?)?; 0 } catch { std.sys.IoError { .. } => 1, page.Broken { why } | spring.TooHard { why } => { std.sys.Stdio.eprintln(why); 1 } }
+}

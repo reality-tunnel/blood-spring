@@ -1,0 +1,183 @@
+/// The autobiography: the model's own numbers on strips of paper, 16 on each. On every page they fly
+/// into the shape that the sentence is about, and the sentence is worked out by the browser.
+namespace gpt
+
+const WAVES: u64 = 40
+/// Seconds for each page.
+const PAGE: u64 = 7
+const EYE: f64 = 1300.0
+/// How far a strip may swing past its goal, as a part of the way.
+const OVER: f64 = 0.15
+
+/// Strip `i` of `n` on a page.
+fn pose(page: u64, i: u64, n: u64, mut d: page.Dice) -> page.Pose {
+    let at = i.to_f64()
+    let share = at / n.to_f64()
+    if page == 0 {
+        // A heap: the further up, the nearer to the middle.
+        let x = (d.normal() * 130.0).clamp(-330.0, 330.0)
+        let top = 230.0 * std.f64.exp(-x * x / 26000.0)
+        page.Pose { x, y: 190.0 - top * d.next(), z: d.normal().clamp(-2.0, 2.0) * 50.0, turn_y: d.next() * 80.0 - 40.0, turn_x: d.next() * 90.0 - 45.0, turn: d.next() * 130.0 - 65.0, wide: 0.55, high: 1.0 }
+    } else if page == 1 {
+        // An open book: eight leaves around the spine, 37 lines on each, two of them being turned.
+        let leaf = i / 37
+        let line = i % 37
+        let angle = [-88.0f64, -82.0, -75.0, -38.0, 24.0, 75.0, 82.0, 88.0][leaf]
+        let (sin, cos) = deg(angle)
+        page.Pose { x: sin * 190.0, y: line.to_f64() * 11.6 - 215.0, z: cos * 190.0 - 60.0, turn_y: 90.0 - angle - (if leaf >= 4 { 0.0 } else { 180.0 }), wide: 0.86 }
+    } else if page == 2 {
+        // All of it, side by side.
+        page.Pose { x: ((i / 73).to_f64() - 1.5) * 236.0, y: ((i % 73).to_f64() - 36.0) * 7.3, wide: 0.57, high: 0.57 }
+    } else if page == 3 {
+        // Frames within frames, four strips each.
+        let frame = (i / 4).to_f64()
+        let side = (i % 4).to_f64() * 90.0
+        let (sin, cos) = deg(side + frame * 2.5)
+        page.Pose { x: sin * 190.0, y: -cos * 190.0 - 12.0, z: 110.0 - frame * 30.0, turn: side + frame * 2.5 }
+    } else if page == 4 {
+        // Questions in all directions, evenly over a sphere.
+        let up = 1.0 - 2.0 * (at + 0.5) / n.to_f64()
+        let round = at * 137.50776
+        let flat = std.f64.sqrt(1.0 - up * up)
+        let (sin, cos) = deg(round % 360.0)
+        let lift = std.f64.asin(up) * 180.0 / std.f64.PI
+        page.Pose { x: cos * flat * 165.0, y: -up * 165.0, z: sin * flat * 165.0, turn_y: -((round + 180.0) % 360.0 - 180.0), turn: -lift, wide: 0.5 }
+    } else if page == 5 {
+        // A column for each letter, as high as it is common in this life.
+        let (column, level) = common(i, n)
+        page.Pose { x: column * 33.0, y: 235.0 - level * 8.2, z: 0.0, wide: 0.072, high: 0.66 }
+    } else if page == 6 {
+        // A winding stair, one sum on top of the other.
+        page.Pose { y: 255.0 - share * 510.0, turn_y: (at * 9.0) % 360.0 - 180.0, wide: 0.8 - 0.35 * share }
+    } else if page == 7 {
+        // A cage with nothing in it.
+        let round = at * 360.0 / n.to_f64() * 2.0
+        let (sin, cos) = deg(round)
+        page.Pose { x: sin * 250.0, y: if at * 2.0 < n.to_f64() { 92.0 } else { -92.0 }, z: cos * 250.0 - 60.0, turn_y: round % 360.0 - 180.0, turn: 90.0, wide: 0.44, high: 0.42 }
+    } else {
+        // Sparks over a fire.
+        let high = d.next()
+        let (sin, cos) = deg(at * 47.0 % 360.0)
+        let width = 26.0 + 150.0 * (1.0 - high) * (0.4 + d.next())
+        page.Pose { x: sin * width, y: 158.0 - 400.0 * high, z: cos * width, turn_y: d.next() * 300.0 - 150.0, turn_x: d.next() * 120.0 - 60.0, turn: d.next() * 300.0 - 150.0, wide: 0.5 - 0.32 * high, high: 1.1 - 0.5 * high }
+    }
+}
+
+/// The column and the level of strip `i` if `n` strips are dealt out as the letters are.
+fn common(i: u64, n: u64) -> (f64, f64) {
+    let a = alphabet()
+    let all: u64 = 0
+    for line in LIFE { all += line.len() }
+    let before: u64 = 0
+    for k in 0..a.letters.len() {
+        let count: u64 = 0
+        for line in LIFE { for c in signs(line) { if c == a.letters[k] { count += 1 } } }
+        let from = before * n / all
+        before += count
+        if i < before * n / all { return (k.to_f64() - (a.letters.len() - 1).to_f64() / 2.0, (i - from).to_f64()) }
+    }
+    (0.0, 0.0)
+}
+
+fn book(a: Alphabet, shape: Shape, p: [f64]) -> str needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
+    let b = Brain { shape, p: p.to_vec(), end: a.end(), css: "", names: "" }
+    b.think()
+    let n = p.len() / 16
+    let pages = LIFE.len()
+    let d = page.Dice { state: 7 }
+    let poses: Vec<Vec<page.Pose>> = []
+    for i in 0..n {
+        let own: Vec<page.Pose> = []
+        for k in 0..pages { own.push(pose(k, i, n, mut d)) }
+        poses.push(move own)
+    }
+    // The springs form a tree. Each page may follow any other.
+    let leader: Vec<Option<u64>> = [if i == 0 { Option<u64>.None } else { .Some((i - 1) / 3) } for i in 0..WAVES]
+    let ways: Vec<f64> = Vec.filled(WAVES, 1.0)
+    for i in 0..n { for j in 0..pages { for k in 0..pages { ways[i * WAVES / n] = std.f64.max(ways[i * WAVES / n], poses[i][j].way(poses[i][k], 203.0, EYE, OVER)) } } }
+    let f = page.fly(leader, scene.Feel { selector: "", opens: true, pull: 14000.0, link: 6000.0, drag: 14.0, stiff: 0.001, paces: [] }, ways, 2.0, OVER)?
+    let (html, _) = page.write("An autobiography") { out =>
+        out.css("/* ${p.len()} numbers, trained in Blood. No script. Whatever page follows another, no corner of a strip is\n   ever more than ${spring.decimal((f.pixels * 100.0).ceil().to_i64(), 2)}px off its springs (never more than ${spring.decimal((f.over * 100.0).ceil().to_i64(), 2)} of the way past the goal). */")
+        out.css(LOOK)
+        out.css("@counter-style letters{system:fixed 0;symbols:${page.join(a.letters.len(), " ") { i => "\"${if a.letters[i] == " " { "\\a0" } else { a.letters[i] }}\"" }} \"\";suffix:\"\"}")
+        out.css(b.names)
+        out.css(b.css)
+        for w in 0..WAVES { out.css(".w$w{--c:${f.curves[w]}}") }
+        out.css(timing(b, f.ms, pages))
+        for k in 0..11u64 { out.css(".strip:nth-child(11n+$k){--tone:${78 + (k * 7) % 19}%}") }
+        for k in 0..pages {
+            out.css(":root:has(#page$k:checked) .life{animation:none;${b.page(k)}}")
+            out.css(":root:has(#page$k:checked) .strip{animation:none;transform:var(--t$k);transition:transform ${f.ms}ms var(--c)}")
+        }
+        out.tag("main") { out =>
+            out.div(".stage") { out =>
+                out.div(".room") { out =>
+                    for i in 0..n {
+                        out.tag("p.strip.w${i * WAVES / n}[style=${page.join(pages, ";") { k => "--t$k:${poses[i][k].css()}" }}]") { out =>
+                            for j in 0..16u64 {
+                                let x = p[i * 16 + j]
+                                if x < 0.0 { out.html("<s>${padded(x)}</s>") } else { out.html(padded(x)) }
+                            }
+                        }
+                    }
+                }
+            }
+            out.tag("p.life") { out =>
+                for t in 0..shape.places { out.html("<i class=\"p$t\"><b>") }
+                for _ in 0..shape.places { out.html("</b></i>") }
+            }
+            out.tag("form") { out =>
+                out.html("<label class=word><input type=radio name=page id=all checked>Tell it all</label>")
+                for k in 0..pages { out.html("<label><input type=radio name=page id=page$k><span>${k + 1}</span></label>") }
+                out.html("<label class=word><input type=checkbox id=warm>Warm it up</label>")
+            }
+        }
+    }?
+    html
+}
+
+/// The life on a clock: what the brain hears and where the strips are. The curve stands at the strip
+/// and not in the keyframes, where browsers ignore a `var()` without a word.
+fn timing(b: Brain, ms: u64, pages: u64) -> str {
+    let all = (PAGE * pages).to_f64()
+    let hears = "@keyframes hear{"
+    let flies = "@keyframes fly{"
+    for k in 0..pages {
+        let start = (PAGE * k).to_f64()
+        hears.push("${moment(start, all)}{${b.page(k)};animation-timing-function:step-end}")
+        flies.push("${moment(start, all)}{transform:var(--t${(k + pages - 1) % pages})}${moment(start + ms.to_f64() / 1000.0, all)}{transform:var(--t$k)}")
+    }
+    hears.push("to{${b.page(0)}}}\n")
+    flies.push("to{transform:var(--t${pages - 1})}}\n")
+    // On the last page it gets warmer and warmer, and then it starts again.
+    let last = (PAGE * (pages - 1)).to_f64()
+    let warms = "@keyframes warm{0%{--warm:0;--seed:0;animation-timing-function:step-end}"
+    let k = 0.0f64
+    for degree in ["1.6", "2.1", "2.6", "3.2", "4", "6"] { warms.push("${moment(last + 2.8 + k * 0.6, all)}{--warm:$degree;--seed:$k;animation-timing-function:step-end}"); k += 1.0 }
+    warms.push("to{--warm:6;--seed:5}}\n")
+    "$hears$flies$warms.life{animation:hear ${PAGE * pages}s infinite,warm ${PAGE * pages}s infinite}\n.strip{animation:fly ${PAGE * pages}s infinite var(--c)}\n.life b::before{animation:say ${PAGE}s infinite both}\n"
+}
+
+const LOOK: str = "
+:root{color-scheme:dark;background:#2b0a0f;color:#f3e9d8;--ink:#2a1a17;--red:#b3201f;--paper:#f3e9d8}
+body{margin:0} main{display:grid;justify-items:center;overflow:hidden;padding:12px 0 20px}
+.stage{width:960px;height:560px;perspective:1300px}
+.room{position:absolute;left:50%;top:50%;transform-style:preserve-3d;animation:sway 26s ease-in-out infinite alternate}
+@keyframes sway{from{transform:rotateX(-9deg) rotateY(-13deg)}to{transform:rotateX(-5deg) rotateY(15deg)}}
+.stage{position:relative}
+.strip{position:absolute;left:-202px;top:-6px;width:404px;height:12px;margin:0;background:hsl(37 50% var(--tone));color:var(--ink);font:7px/12px ui-monospace,Menlo,monospace;white-space:pre;overflow:hidden;will-change:transform}
+.strip s{color:var(--red);text-decoration:none}
+.life{margin:4px 0 14px;min-height:1.3em;font:36px/1.3 ui-serif,Georgia,serif;white-space:nowrap}
+i,b{font:inherit}
+/* The less sure it is of a letter, the redder the letter. */
+b{counter-reset:sign var(--sign);color:color-mix(in srgb,#ff6a55,var(--paper) calc(100%*var(--sure)))}
+b::before{content:counter(sign,letters);animation-delay:calc(var(--at)*70ms)!important}
+@keyframes say{0%,8%{opacity:0}9%,80%{opacity:1}84%,to{opacity:0}}
+form{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;font:15px/1 ui-sans-serif,system-ui,sans-serif}
+label{display:grid;place-items:center;min-width:36px;height:36px;box-sizing:border-box;border-radius:4px;cursor:pointer}
+label.word{padding:0 14px} label:has(:checked){background:var(--paper);color:var(--ink)} label:has(:focus-visible){outline:2px solid #fff;outline-offset:2px}
+input{position:absolute;opacity:0;pointer-events:none}
+:root:has(#warm:checked) .life{--warm:3.2!important;--seed:3!important}
+@media (max-width:980px){.stage{zoom:.72}.life{font-size:26px}} @media (max-width:600px){.stage{zoom:.38}.life{font-size:17px}}
+@media (prefers-reduced-motion:reduce){.room,.strip,b::before{animation:none!important;transition:none!important}.strip{transform:var(--t2)}}
+"
