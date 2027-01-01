@@ -157,12 +157,19 @@ pub fn Page.glow(mut p: Page, selector: str, again: f64, property: str, colors: 
     if n < 2 { p.wrong = "$selector: it takes two colours to change"; return }
     let way: Vec<color.Color> = []
     for c in colors { way.push(color.of(c) catch { color.Unknown { why } => { p.wrong = "$selector: $why"; return } }) }
+    p.plays += 1
+    p.css("${shades("play${p.plays}", property, way, scene.TINT)}$selector{animation:play${p.plays} ${seconds(again)} linear infinite}")
+    p.css("@media (prefers-reduced-motion:reduce){$selector{animation:none}}")
+}
+
+/// Colours at moments of equal length as `@keyframes`, as few as it takes to stay `within` of each.
+pub fn shades(name: str, property: str, way: [color.Color], within: f64) -> str {
+    let n = way.len()
     let keep = needed(n, { i, j =>
-        for k in i + 1..j { if way[i].to(way[j], (k - i).to_f64() / (j - i).to_f64()).apart(way[k]) > scene.TINT { return false } }
+        for k in i + 1..j { if way[i].to(way[j], (k - i).to_f64() / (j - i).to_f64()).apart(way[k]) > within { return false } }
         true
     })
-    p.plays += 1
-    p.css("@keyframes play${p.plays}{${page.join(keep.len(), "") { k => "${percent(keep[k].to_f64(), (n - 1).to_f64())}{$property:${way[keep[k]].css()}}" }}}$selector{animation:play${p.plays} ${seconds(again)} linear infinite}")
+    "@keyframes $name{${page.join(keep.len(), "") { k => "${percent(keep[k].to_f64(), (n - 1).to_f64())}{$property:${way[keep[k]].css()}}" }}}"
 }
 
 fn Pose.towards(a: Pose, b: Pose, t: f64) -> Pose {

@@ -4,6 +4,8 @@ namespace hero
 
 const DREAMS: u64 = 10
 const PACE: u64 = 5
+/// So many different reds, and how they look at rest and when the blood shoots in.
+const TONES: u64 = 5
 
 pub fn main() -> u8 { provide { std.sys.Host } { show() } }
 
@@ -26,6 +28,8 @@ fn draw(m: dream.Mind) -> str fails { page.Broken } {
         p.css(LOOK)
         p.css(".dream{--go:1;--warm:.6;${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }};animation:seed ${DREAMS * PACE}s infinite}")
         p.css("@keyframes seed{${page.join(DREAMS, "") { k => "${gpt.moment((k * PACE).to_f64(), (DREAMS * PACE).to_f64())}{--seed:${k * 3 + 1};animation-timing-function:step-end}" }}to{--seed:1}}")
+        // Each beat sends a flush out from the middle, and it fades before the next one.
+        for k in 0..TONES { p.glow(".tone$k", 1.2, "fill", [page.mix(page.mix("#5c0812", "#9c1020", k.to_f64() / 4.0), "#ff5a3c", flush(i.to_f64() / 120.0)) for i in 0u64..121]) }
         p.css("b::before{animation:say ${PACE}s calc(var(--at)*45ms) infinite both}")
         p.tag("p.dream") { p =>
             p.put("em", "fn ")
@@ -35,6 +39,11 @@ fn draw(m: dream.Mind) -> str fails { page.Broken } {
     }?
 }
 
+/// How much of the flush is there, `t` of the way through a beat: in with a jolt, twice, and out slowly.
+fn flush(t: f64) -> f64 { std.f64.min(jolt(t - 0.03) * 0.75 + jolt(t - 0.27) * 0.45, 1.0) }
+
+fn jolt(t: f64) -> f64 { if t < 0.0 { 0.0 } else { t / 0.05 * std.f64.exp(1.0 - t / 0.05) } }
+
 /// A heart of lines, each with as many of the numbers as fit.
 fn heart(m: dream.Mind) -> str {
     let out = "<rect width=\"960\" height=\"440\" rx=\"14\" fill=\"#16060a\"/><g class=\"beat\">"
@@ -43,7 +52,7 @@ fn heart(m: dream.Mind) -> str {
         for (x, r) in dream.heart((i.to_f64() + 0.5) / 30.0) {
             let text = ""
             while (text.len() + 5).to_f64() * 3.62 < r * 1.44 { text.push("${gpt.printed(m.p[next])} "); next += 1 }
-            out.push("<rect x=\"${page.tenth((x - r) * 0.72)}\" y=\"${i * 10}\" width=\"${page.tenth(r * 1.44)}\" height=\"9.4\" fill=\"hsl(355 88% ${20 + (i * 7) % 15}%)\"/><text x=\"${page.tenth(x * 0.72)}\" y=\"${i * 10 + 7}\">${text.trim()}</text>")
+            out.push("<rect x=\"${page.tenth((x - r) * 0.72)}\" y=\"${i * 10}\" width=\"${page.tenth(r * 1.44)}\" height=\"9.4\" class=\"tone${(i * 7) % TONES}\" style=\"animation-delay:${spring.decimal(-1200 + (i.to_f64() - 9.0).abs().round().to_i64() * 14, 3)}s\"/><text x=\"${page.tenth(x * 0.72)}\" y=\"${i * 10 + 7}\">${text.trim()}</text>")
         }
     }
     out.push("</g>")
