@@ -143,6 +143,8 @@ pub fn Page.swing(mut p: Page, id: str, open: str, close: str) {
     for i in 0..6u64 {
         p.body.push("<label for=$id-${(i + 1) % 6} class=\"switch after-$i\">${escaped(if i % 2 == 0 { open } else { close })}</label>")
         p.css(":root:not(:has(#$id-$i:checked)) .after-$i{display:none}")
+        // Any arrow key leads to the next state too: the others aren't there.
+        p.css(":root:has(#$id-$i:checked) input[name=$id]:not(#$id-$i,#$id-${(i + 1) % 6}){display:none}")
     }
     p.css("input.switch{position:absolute;opacity:0;pointer-events:none}")
 }
