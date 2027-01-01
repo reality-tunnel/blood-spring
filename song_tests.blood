@@ -1,0 +1,49 @@
+namespace page
+
+fn tune() -> Song {
+    // A second of 400 Hz, then one of 1600 Hz, with a little noise.
+    let d = Dice { state: 5 }
+    Song { sound: [0.5 * std.f64.sin(std.f64.TAU * (if i < 8000 { 400.0 } else { 1600.0 }) * i.to_f64() / 8000.0) + 0.002 * d.normal() for i in 0u64..16000], rate: 8000, src: "a.flac", bands: 8, low: 200.0, high: 3200.0, every: 0.1 }
+}
+
+test "each note is heard in its band, when it's there" {
+    let h = hear(tune())
+    assert h.len() == 9 && h[0].len() == 21
+    // 400 Hz is an octave up, which is a quarter of the way.
+    assert h[2][5] > 0.6 && h[2][15] < 0.1
+    assert h[6][15] > 0.6 && h[6][5] < 0.1
+    for row in h { for v in row { assert v >= 0.0 && v <= 1.0 } }
+}
+
+test "what sways runs only while the song plays, as long as the song is" {
+    let p = empty()
+    p.song("s", tune())
+    p.sways("s", ".star", 2, "scale:0", "scale:1")
+    assert p.wrong == "" && p.css.contains("--s-long:2s") && p.css.contains("infinite both paused}@container style(--s-runs:1){.star{animation-play-state:running}}")
+}
+
+test "a song that can't be heard is refused" {
+    for s in [Song { bands: 0, ..tune() }, Song { high: 9000.0, ..tune() }, Song { sound: [0.0], ..tune() }] { let p = empty(); p.song("s", s); assert p.wrong.starts_with("s:") }
+}
+
+test "a drum is heard when it's struck, and a long note only once" {
+    let d = Dice { state: 9 }
+    let sound: Vec<f64> = []
+    for i in 0u64..24000 {
+        // A hit every half second, above a note that goes on.
+        let since = (i % 4000).to_f64() / 8000.0
+        sound.push(0.05 * std.f64.sin(std.f64.TAU * 300.0 * i.to_f64() / 8000.0) + 0.6 * d.normal() * std.f64.exp(-since * 60.0))
+    }
+    let h = hear(Song { sound, rate: 8000, src: "a.flac", bands: 2, low: 200.0, high: 3200.0, every: 0.04, hits: true })
+    let hits: u64 = 0
+    for i in 1..h[1].len() { if h[1][i] > 0.5 && h[1][i - 1] <= 0.5 { hits += 1 } }
+    assert hits >= 5 && hits <= 6
+    // Between two hits it's quiet.
+    assert h[1][9] < 0.3 && h[1][22] < 0.3
+}
+
+test "a play button of your own is filled by the browser's, in its middle" {
+    let p = empty()
+    p.song("s", Song { key: 77, ..tune() })
+    assert p.css.contains(".s{position:absolute;left:50%;top:50%;width:300px;height:54px;margin:0;opacity:0;transform-origin:0 0;transform:scale(7) translate(-21px,-27px)}")
+}

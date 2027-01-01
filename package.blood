@@ -2,4 +2,8 @@ Package {
     name: "spring"
     version: "0.1.0"
     entry: "spring.main"
+    deps: [
+        Dep { name: "audio", source: .Blood, caps: [] }
+        Dep { name: "flac", source: .Blood, caps: [] }
+    ]
 }
