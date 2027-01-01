@@ -89,4 +89,4 @@ This branch has everything on `main`, and:
 
 `just page life` builds the first one, and so on.
 
-MIT. The GPT learned from MIT-licensed code, [listed here](gpt/NOTICE.md).
+Built on the work of [these people](CREDITS.md). MIT, and so is the code the GPT learned from, [listed here](gpt/NOTICE.md).
