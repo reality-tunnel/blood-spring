@@ -12,6 +12,8 @@ pub struct Page {
     title: str, css: str, body: str
     /// The scene as text, for the compiler and for whoever wants to check it.
     scene: str, feels: str
+    /// For whom there are springs on the way there and back, and what can be chosen together.
+    opens: Vec<str>, closes: Vec<str>, choices: Vec<Vec<str>>
     /// The parts we are in.
     inside: Vec<str>
     /// For each of them, and for the scene itself, whom the next part in it follows as `previous`.
@@ -128,6 +130,7 @@ pub fn Page.swing(mut p: Page, id: str, open: str, close: str) {
 
 /// One of several, the first to begin with. `p.springs("very calm", ...)` is for the choice "Very calm".
 pub fn Page.choice(mut p: Page, name: str, texts: [str]) {
+    p.choices.push([plain(x) for x in texts])
     for i in 0..texts.len() {
         let id = plain(texts[i])
         p.body.push("<label><input type=radio name=$name id=$id${if i == 0 { " checked" } else { "" }}>${escaped(texts[i])}</label> ")
@@ -136,9 +139,9 @@ pub fn Page.choice(mut p: Page, name: str, texts: [str]) {
 
 /// The springs on the way there, as CSS: `p.opens("easy", "pull: 700; link: 2600; drag: 11")`. The
 /// name is a choice on the page or a class further up, and without one they are for all.
-pub fn Page.opens(mut p: Page, name: str, springs: str) { p.feels.push("opens ${chosen(name)} { $springs }\n") }
+pub fn Page.opens(mut p: Page, name: str, springs: str) { p.opens.push(plain(name)); p.feels.push("opens ${chosen(name)} { $springs }\n") }
 
-pub fn Page.closes(mut p: Page, name: str, springs: str) { p.feels.push("closes ${chosen(name)} { $springs }\n") }
+pub fn Page.closes(mut p: Page, name: str, springs: str) { p.closes.push(plain(name)); p.feels.push("closes ${chosen(name)} { $springs }\n") }
 
 fn chosen(name: str) -> str { if name == "" { ":root" } else { ".${plain(name)}, :root:has(#${plain(name)}:checked)" } }
 
@@ -146,6 +149,8 @@ fn chosen(name: str) -> str { if name == "" { ":root" } else { ".${plain(name)},
 fn plain(text: str) -> str {
     let out = ""
     let low = std.text.ascii_lower_str(text)
+    // Neither may start with a digit.
+    if low.len() > 0 && low.byte(0) >= '0' && low.byte(0) <= '9' { out.push("n") }
     for i in 0..low.len() {
         let b = low.byte(i)
         if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' { out.push(low[i..i + 1]) } else if !out.ends_with("-") { out.push("-") }
@@ -218,14 +223,30 @@ pub fn Page.part(mut p: Page, selector: str, m: Motion, inside: (mut Page) -> ()
 /// An SVG as a picture for the style sheet.
 pub fn picture(svg: str) -> str { "url(\"data:image/svg+xml,${svg.replace("%", "%25").replace("#", "%23").replace("\"", "'").replace("\n", " ")}\")" }
 
+/// Without springs for a way, the browser would jump there and say nothing.
+fn Page.both_ways(p: Page) fails { Broken } {
+    for (way, here, there) in [("opens", p.opens.clone(), p.closes.clone()), ("closes", p.closes.clone(), p.opens.clone())] {
+        if here.contains("") { continue }
+        if here.is_empty() { fail Broken { why: "there are no springs for one way: it needs p.$way, or p.springs for both" } }
+        // Whoever has springs the other way, and whoever can be chosen instead of one that has some.
+        let needed = there.clone()
+        for group in p.choices {
+            let used = false
+            for x in group { if here.contains(x) || needed.contains(x) { used = true } }
+            if used { for x in group { needed.push(x.clone()) } }
+        }
+        for x in needed { if x != "" && !here.contains(x) { fail Broken { why: "`$x` has no springs for one way: it needs p.$way, or p.springs for both" } } }
+    }
+}
+
 /// The whole page as HTML, and its scene as text.
 pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
-    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     let moves = ""
     if p.scene != "" {
-        for way in ["opens", "closes"] { if !p.feels.contains("$way ") { fail Broken { why: "there are no springs for one way: it needs p.$way, or p.springs for both" } } }
+        p.both_ways()?
         p.scene.push(p.feels)
         moves = scene.compile(p.scene) catch {
             scene.Unclear { line, why } => { let lines = p.scene.lines(); fail Broken { why: "$why, in: ${lines[line - 1]}" } }
@@ -241,7 +262,7 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
 /// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
 /// its own size, WebKit puts such HTML in the wrong place.
 pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: title.clone(), css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
