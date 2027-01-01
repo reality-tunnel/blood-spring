@@ -22,8 +22,9 @@ fn printed(x: f64) -> str {
     "$sign$whole.${digits[1..end]}"
 }
 
-/// `reach` is for how many letters it has to think, if that's fewer than it has places for.
-struct Brain { shape: Shape, p: Vec<f64>, end: u64, css: str, names: str, reach: u64 = 0 }
+/// `reach` is for how many letters it has to think, if that's fewer than it has places for. If it `listens`,
+/// a letter whose `b` has a `--typed` is that one, whatever the model would have said.
+struct Brain { shape: Shape, p: Vec<f64>, end: u64, css: str, names: str, reach: u64 = 0, listens: bool = false }
 
 /// A number the browser works out. Without this, CSS would put texts into texts until they burst.
 fn Brain.name(mut b: Brain, name: str, handed_on: bool) {
@@ -95,10 +96,22 @@ fn Brain.think(mut b: Brain) {
         b.is("ra$i", "mod(var(--at)*179 + var(--seed)*283 + ${i * 73 + 11}, 1021)")
         b.is("rb$i", "mod(var(--ra$i)*var(--ra$i)*3 + var(--ra$i)*17 + ${i * 5} + var(--seed), 1009)")
         b.is("r$i", "(mod(var(--rb$i)*var(--rb$i)*2 + var(--rb$i)*29 + var(--at)*7, 997) + .5)/997")
-        b.is("l$i", "${b.sum(m[m.len() - 1], i, now)} - var(--warm)*log(-1*log(var(--r$i)))")
+        let chance = "var(--warm)*log(-1*log(var(--r$i)))"
+        if b.listens {
+            // Without the chance, for whoever wants to know what it thinks of each letter.
+            b.is("t$i", b.sum(m[m.len() - 1], i, now))
+            b.is("l$i", "var(--t$i) - $chance")
+        } else { b.is("l$i", "${b.sum(m[m.len() - 1], i, now)} - $chance") }
     }
     b.is("top", "max(${page.join(b.end + 1, ", ") { i => "var(--l$i)" }})")
-    for i in 0..b.end + 1 { b.is("o$i", "max(0, 1 - (var(--top) - var(--l$i))*100000)") }
+    if b.listens {
+        b.names.push("@property --typed{syntax:\"<number>\";inherits:false;initial-value:-1}\n")
+        b.is("free", "max(0, -1*var(--typed))")
+    }
+    for i in 0..b.end + 1 {
+        let best = "max(0, 1 - (var(--top) - var(--l$i))*100000)"
+        b.is("o$i", if b.listens { "var(--free)*$best + max(0, 1 - abs(var(--typed) - $i))" } else { best })
+    }
     b.is("sure", "1/(${page.join(b.end + 1, " + ") { i => "exp(var(--l$i) - var(--top))" }})")
     // What the next letter will hear: the row of the chosen sign.
     for j in 0..n {
