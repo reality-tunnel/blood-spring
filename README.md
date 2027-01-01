@@ -9,7 +9,7 @@ This one is trained on the blood codebase but you could do whatever.
 This repo is a bit more general as well, it lets you write html and css and really any translation animation using blood.
 
 It just so happens that CSS has calc(), exp() and max(), enough for karpathy's microgpt.
-Also an often overlooked feature in CSS is using matrices for buttery smooth translations... Then by the power of the cascade; If you nest html elements, each with a css translation, you can chain the animations and do matrix multiplication.. which you know is very silly and can make a transformer. Then you can put that wherever you can post things that don't have javascript.
+Also an often overlooked feature in CSS is using matrices for buttery smooth translations... If you nest html elements, each with a css translation, the browser chains them and does the matrix multiplication for you. That's what moves everything here. Then by the power of the cascade; nested elements also inherit whatever the ones before them worked out.. which you know is very silly and is all the memory a transformer needs. Then you can put that wherever you can post things that don't have javascript.
 
 blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/blood) and spits out a single HTML file without a drop of JavaScript. Real spring physics, working GPTs, animate 20,000 dom elements! Whatever all in CSS.
 
@@ -21,7 +21,7 @@ fn herr_noted(s: str) -> str
 fn pp_refails_cont(ha: str) -> u64
 ```
 
-**[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** is a deck of cards on springs. Reversible without changing speed, which which fun fact, CSS transitions can't do.
+**[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** is a deck of cards on springs. Reversible without losing speed, which fun fact, CSS transitions can't do.
 
 **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)** Looks like video is just HTML/CSS.
 
@@ -64,7 +64,7 @@ The model is [Karpathy's microgpt](https://gist.github.com/karpathy/8627fe009c40
 
 The cascade is its memory: each character is nested inside the one before it and inherits what the earlier ones computed. The weights only show up once in the CSS, and every character runs the same rules. The redder a character is, the less sure the model is about it.
 
-Each line takes your browser about half a second, Karpathy's mircoGPT with our weights.
+Each line takes your browser about half a second, and Karpathy's microGPT writes the exact same ones with our weights.
 
 We sampled 1,000 of them, and served them to the Blood compiler. 3/4 compiled, with only 3 of those from the training data.
 
