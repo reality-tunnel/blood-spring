@@ -70,6 +70,14 @@ pub fn Color.apart(p: Color, q: Color) -> f64 {
 /// `share` of the way to another colour.
 pub fn Color.to(p: Color, q: Color, share: f64) -> Color { Color { light: p.light + (q.light - p.light) * share, a: p.a + (q.a - p.a) * share, b: p.b + (q.b - p.b) * share } }
 
+/// The same by hue, around the grey in the middle.
+pub fn Color.round(p: Color, q: Color, share: f64) -> Color {
+    let ((light, strong, hue), (up, more, turn)) = p.around(q)
+    let (sin, cos) = std.f64.sin_cos((hue + turn * share) * std.f64.PI / 180.0)
+    let now = std.f64.max(strong + more * share, 0.0)
+    Color { light: light + up * share, a: now * cos, b: now * sin }
+}
+
 fn short(x: f64) -> str { spring.decimal((x * 100_000.0).round().to_i64(), 5) }
 
 pub fn Color.css(p: Color) -> str { "oklab(${short(p.light)} ${short(p.a)} ${short(p.b)})" }

@@ -23,17 +23,11 @@ test "by hue a colour takes the shorter way round, and no step is longer than it
     for _ in 0u64..300 {
         let p = Color { light: d.next(), a: d.within(-0.25, 0.25), b: d.within(-0.25, 0.25) }
         let q = Color { light: d.next(), a: d.within(-0.25, 0.25), b: d.within(-0.25, 0.25) }
-        let (from, far) = p.around(q)
+        let (_, far) = p.around(q)
         assert far.2.abs() <= 180.0
-        assert at(from, far, 0.0).apart(p) < 0.001 && at(from, far, 1.0).apart(q) < 0.001
-        for k in 0u64..30 { let s = k.to_f64() / 20.0 - 0.25; assert at(from, far, s).apart(at(from, far, s + 0.01)) <= p.way(q, true) * 0.01 + 1.0e-12 }
+        assert p.round(q, 0.0).apart(p) < 0.001 && p.round(q, 1.0).apart(q) < 0.001
+        for k in 0u64..30 { let s = k.to_f64() / 20.0 - 0.25; assert p.round(q, s).apart(p.round(q, s + 0.01)) <= p.way(q, true) * 0.01 + 1.0e-12 }
     }
     let grey = of("#888")?
     assert grey.around(of("#f00")?).1.2.abs() < 1.0e-9
-}
-
-fn at(from: (f64, f64, f64), far: (f64, f64, f64), s: f64) -> Color {
-    let (sin, cos) = std.f64.sin_cos((from.2 + far.2 * s) * std.f64.PI / 180.0)
-    let strong = std.f64.max(from.1 + far.1 * s, 0.0)
-    Color { light: from.0 + far.0 * s, a: strong * cos, b: strong * sin }
 }
