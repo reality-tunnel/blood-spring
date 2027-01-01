@@ -2,9 +2,16 @@
 
 # blood-spring 🩸
 
-That's not a GIF up there. It's a GPT, running in the CSS of an SVG, in this README, right now.
+Enrobed in the SVG above there lives a GPT, running in the CSS of an SVG, right in this README
 
-blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/blood) and spits out a single HTML file with not a drop of JavaScript: real spring physics, a working GPT, all in CSS.
+This one is trained on the blood codebase but you could do whatever.
+
+This repo is a bit more general as well, it lets you write html and css and really any translation animation using blood.
+
+It just so happens that CSS has calc(), exp() and max(), enough for karpathy's microgpt.
+Also an often overlooked feature in CSS is using matrices for buttery smooth translations... Then by the power of the cascade; If you nest html elements, each with a css translation, you can chain the animations and do matrix multiplication.. which you know is very silly and can make a transformer. Then you can put that wherever you can post things that don't have javascript.
+
+blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/blood) and spits out a single HTML file without a drop of JavaScript. Real spring physics, working GPTs, animate 20,000 dom elements! Whatever all in CSS.
 
 **[dream](https://reality-tunnel.github.io/blood-spring/)** is the big version of that GPT. It was trained on 41,000 Blood functions, including the ones it's built from, and makes up new ones while its heart beats. The heart is the model: all 18,496 parameters. Actual output:
 
@@ -14,9 +21,9 @@ fn herr_noted(s: str) -> str
 fn pp_refails_cont(ha: str) -> u64
 ```
 
-**[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** is a deck of cards on springs. Change your mind halfway and it keeps its speed, which plain CSS transitions can't do.
+**[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** is a deck of cards on springs. Reversible without changing speed, which which fun fact, CSS transitions can't do.
 
-**[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)** is thirty seconds of both. Not a video, just another HTML file.
+**[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)** Looks like video is just HTML/CSS.
 
 ## Write a page
 
@@ -37,7 +44,7 @@ fn draw(mut p: page.Page) {
 }
 ```
 
-Seven cards, each on a spring tied to the one below. Save it as `demo/hand.blood`, run `just page hand`, and you get a page of 3 KB, gzipped.
+This makes some cards, each on a spring tied to the one below. Save it as `demo/hand.blood`, run `just page hand`, and you get a page of 3 KB, gzipped.
 
 | | |
 |---|---|
@@ -57,9 +64,9 @@ The model is [Karpathy's microgpt](https://gist.github.com/karpathy/8627fe009c40
 
 The cascade is its memory: each character is nested inside the one before it and inherits what the earlier ones computed. The weights only show up once in the CSS, and every character runs the same rules. The redder a character is, the less sure the model is about it.
 
-Each line takes your browser about half a second, and Chromium, Firefox and WebKit come up with the exact same ones, letter for letter. So does Karpathy's own code with our weights.
+Each line takes your browser about half a second, Karpathy's mircoGPT with our weights.
 
-We took 1,000 of them, slapped an empty body on each, and fed them to the real Blood compiler. 75% compiled, and 3 were copies of what it trained on.
+We sampled 1,000 of them, and served them to the Blood compiler. 3/4 compiled, with only 3 of those from the training data.
 
 ## How CSS can spring
 
@@ -77,4 +84,4 @@ You need Blood 0.0.28 and [just](https://github.com/casey/just).
 
 More on the [`demos`](../../tree/demos) branch: a map that unfolds, 20,000 notifications, and a GPT that tells its own life story.
 
-Built on the work of [these people](CREDITS.md). MIT, and so is the code the GPT learned from, [listed here](gpt/NOTICE.md).
+Built on the work of [these people](CREDITS.md). MIT. Code the GPT learned from, [listed here](gpt/NOTICE.md).
