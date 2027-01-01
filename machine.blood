@@ -1,0 +1,71 @@
+/// Numbers that go on by themselves: each is worked out from what all of them were a moment ago. With
+/// this a style sheet can count, play and keep score, without anyone clicking.
+///
+/// In CSS a value can't depend on itself, and numbers only go down, from an element to those in it. But a
+/// number can be the place of a box, and a view timeline tells an element further out where that box is.
+/// So a number can go up, and come down again. That also is its memory: the box stands where the number
+/// says, and the number is where the box stands. It stays until somebody says something else.
+///
+/// Each cell has two such numbers that take turns. `old` takes what `new` has and then stands still,
+/// while `new` is worked out from it. If the browser skips a picture, that round didn't happen, and
+/// the next one goes on from the same numbers. Safari now and then takes a round back.
+///
+/// Needs `@container style()` and `timeline-scope`: Chrome 116 and Safari 26 or later.
+namespace page
+
+/// A number of a machine, always from `low` to `high`. `next` is CSS and may use every cell as `var(--name)`,
+/// which is what it was before.
+pub struct Cell { pub name: str, pub start: f64 = 0.0, pub low: f64, pub high: f64, pub next: str }
+
+/// A value that the cells' `next` can share. It is worked out anew each round, and may use those before it.
+pub struct Step { pub name: str, pub is: str }
+
+/// Places are whole 64ths of a pixel, so a number is good to 1/64,000 of its range.
+const LONG: f64 = 1000.0
+
+/// 1 if `a` is more than `b`, else 0, in CSS.
+pub fn more(a: str, b: str) -> str { "clamp(0,(($a) - ($b))*100000,1)" }
+
+fn exact(x: f64) -> str { spring.decimal((x * 1_000_000.0).round().to_i64(), 6) }
+
+/// Runs as long as `while` holds, a selector like `:root:has(#go:checked)`, and starts anew each time. One
+/// round takes `every` seconds, at least 0.1: it has four parts, and each needs a picture. Inside, `var(--name)` is the
+/// newest number.
+pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+    if every < 0.1 { p.wrong = "$selector: a round needs at least 0.1 seconds"; return }
+    let n = cells.len()
+    // Both numbers of all cells, and where they come back to.
+    let names: Vec<str> = []
+    for c in cells {
+        if !(c.low < c.high) || c.start < c.low || c.start > c.high { p.wrong = "$selector: `${c.name}` has to start between its low and its high"; return }
+        for name in ["${c.name}", "${c.name}-new"] {
+            p.css("@property --$name{syntax:\"<number>\";inherits:true;initial-value:${exact(c.start)}}@property --$name-up{syntax:\"<number>\";inherits:true;initial-value:${exact(c.start)}}")
+            p.css("@keyframes up-$name{from{--$name-up:${exact(c.high)}}to{--$name-up:${exact(c.low)}}}")
+            names.push(name.clone())
+        }
+    }
+    for s in steps { p.css("@property --${s.name}{syntax:\"<number>\";inherits:true;initial-value:0}") }
+    p.plays += 1
+    let m = "m${p.plays}"
+    let (tag, open) = start(selector, "")
+    p.css("@property --$m{syntax:\"<integer>\";inherits:true;initial-value:0}@keyframes $m{0%{--$m:1}25%{--$m:3}50%{--$m:2}75%{--$m:3}}")
+    p.css("$running .$m{animation:$m ${seconds(every)} steps(1) .1s infinite}")
+    p.css(".$m-scope{timeline-scope:${page.join(names.len(), ",") { i => "--${names[i]}-box" }}}")
+    p.css(".$m-up{animation:${page.join(names.len(), ",") { i => "up-${names[i]} linear both" }};animation-timeline:${page.join(names.len(), ",") { i => "--${names[i]}-box" }}}")
+    // Each is what it was, unless it's its turn.
+    for (class, end) in [("old", ""), ("new", "-new")] {
+        p.css(".$m-$class{${page.join(n, ";") { i => "--${cells[i].name}$end:var(--${cells[i].name}$end-up)" }}}")
+        p.css("@container style(--$m:0){.$m-$class{${page.join(n, ";") { i => "--${cells[i].name}$end:${exact(cells[i].start)}" }}}}")
+    }
+    p.css("@container style(--$m:1){.$m-old{${page.join(n, ";") { i => "--${cells[i].name}:var(--${cells[i].name}-new-up)" }}}}")
+    p.css(".$m-steps{${page.join(steps.len(), ";") { i => "--${steps[i].name}:calc(${steps[i].is})" }}}")
+    p.css("@container style(--$m:2){.$m-new{${page.join(n, ";") { i => "--${cells[i].name}-new:clamp(${exact(cells[i].low)},${cells[i].next},${exact(cells[i].high)})" }}}}")
+    p.css(".$m-box{position:absolute;left:0;top:0;width:9px;height:${LONG.to_u64()}px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.$m-box u{position:absolute;left:0;width:1px;height:0}")
+    // Browsers cut places down to a 64th. Half of one more, and a number that has been cut stays as it is.
+    for c in cells { for end in ["", "-new"] { p.css(".$m-${c.name}$end{top:calc((var(--${c.name}$end) - ${exact(c.low)})*${exact(LONG / (c.high - c.low))}px + .0078px);view-timeline:--${c.name}$end-box block}") } }
+    p.body.push("$open<div class=$m><div class=$m-scope><div class=$m-up><div class=$m-old><div class=$m-steps><div class=$m-new><div class=$m-box>")
+    for name in names { p.body.push("<u class=$m-$name></u>") }
+    p.body.push("</div>")
+    inside(mut p)
+    p.body.push("</div></div></div></div></div></div></$tag>")
+}

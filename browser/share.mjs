@@ -17,6 +17,10 @@ const pages = {
         say: ["Colour", "on springs."], css: "form{display:none!important}body{display:block!important}.wall{position:absolute!important;left:400px;top:46px;zoom:1.52}",
         act: async p => { await p.evaluate(() => { document.querySelector("#go-1").checked = true; }); await at(p, 130); },
     },
+    pong: {
+        say: ["Pong,", "in CSS."], css: "form>*:not(.court){display:none!important}body{display:block!important}.court{position:absolute!important;left:500px;top:110px;zoom:1}",
+        act: async p => { await p.locator(".start").click(); await p.mouse.move(900, 250); await p.waitForTimeout(3300); },
+    },
     cards: {
         say: ["A deck of cards", "on springs."], css: "form{visibility:hidden}.scene{position:absolute!important;left:552px;top:70px;zoom:1.02}.say{color:#eef0e6}.say+.say{color:#eef0e6}.small{color:#f0d58a!important}",
         act: async p => { await p.evaluate(() => { document.querySelector("#open-1").checked = true; document.body.offsetWidth; for (const a of document.getAnimations()) a.finish(); }); },
