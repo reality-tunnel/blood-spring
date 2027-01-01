@@ -88,7 +88,5 @@ This branch has everything on `main`, and:
 - `gpt/every.txt`: the same GPT, trained on every kind of line instead of functions only. Try `just page dream`, then `./makedream gpt/every.txt 40 0.5`. It says things like `if !std.push_u32() { return }`. (It puts an `fn` in front of everything. Ignore that.)
 
 `just page life` builds the first one, and so on.
-||||||| 24209b0
-More on the [`demos`](../../tree/demos) branch: a map that unfolds, 20,000 notifications, and a GPT that tells its own life story.
 
 MIT. The GPT learned from MIT-licensed code, [listed here](gpt/NOTICE.md).
