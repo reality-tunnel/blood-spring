@@ -9,8 +9,9 @@
 namespace page
 
 /// A thing of `size` pixels in a room of `wide` by `high`. It starts with its middle at `x`, `y`. `falls` is how many
-/// pixels a round it gets faster, and `bounce` how much of its speed is left after a wall.
-pub struct Thrown { pub wide: f64, pub high: f64, pub size: f64, pub x: f64, pub y: f64, pub falls: f64 = 7.0, pub bounce: f64 = 0.72 }
+/// pixels a round it gets faster, and `bounce` how much of its speed is left after a wall. `vx` and `vy` are how fast it
+/// already goes when it's there, in pixels a round.
+pub struct Thrown { pub wide: f64, pub high: f64, pub size: f64, pub x: f64, pub y: f64, pub falls: f64 = 7.0, pub bounce: f64 = 0.72, pub vx: f64 = 0.0, pub vy: f64 = 0.0 }
 
 /// How much the corner is scaled, and how far its middle is from the edge of the box.
 const GRIP: f64 = 6.0
@@ -50,8 +51,8 @@ pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) 
         Cell { name: "$name-hh", start: HAND, low: 0.0, high: LONG, next: "var(--$name-h)" }
         Cell { name: "$name-x", start: t.x, low: 0.0, high: t.wide, next: "var(--$name-nx)" }
         Cell { name: "$name-y", start: t.y, low: 0.0, high: t.high, next: "var(--$name-ny)" }
-        Cell { name: "$name-vx", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hx) - var(--$name-x)) + (1 - var(--$name-in))*var(--$name-vx)*(1 - ${exact(1.0 + t.bounce)}*var(--$name-side))*(1 - .06*var(--$name-floor)))" }
-        Cell { name: "$name-vy", low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hy) - var(--$name-y)) + (1 - var(--$name-in))*var(--$name-fall)*(1 - var(--$name-floor)*(1 + ${exact(t.bounce)}*var(--$name-hard)) - ${exact(1.0 + t.bounce)}*var(--$name-roof)))" }
+        Cell { name: "$name-vx", start: t.vx, low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hx) - var(--$name-x)) + (1 - var(--$name-in))*var(--$name-vx)*(1 - ${exact(1.0 + t.bounce)}*var(--$name-side))*(1 - .06*var(--$name-floor)))" }
+        Cell { name: "$name-vy", start: t.vy, low: -160.0, high: 160.0, next: "calc(var(--$name-in)*(var(--$name-hy) - var(--$name-y)) + (1 - var(--$name-in))*var(--$name-fall)*(1 - var(--$name-floor)*(1 + ${exact(t.bounce)}*var(--$name-hard)) - ${exact(1.0 + t.bounce)}*var(--$name-roof)))" }
         // The box stays where it is while it's held. Otherwise its corner goes with the thing.
         Cell { name: "$name-ox", start: t.x + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-ox) + (1 - var(--$name-in))*(var(--$name-nx) + ${exact(PALM)} - var(--$name-w)*${exact(GRIP)}))" }
         Cell { name: "$name-oy", start: t.y + PALM - HAND * GRIP, low: -LONG * GRIP, high: 1000.0, next: "calc(var(--$name-in)*var(--$name-oy) + (1 - var(--$name-in))*(var(--$name-ny) + ${exact(PALM)} - var(--$name-h)*${exact(GRIP)}))" }
