@@ -4,7 +4,7 @@ page name:
     blood build {{name}}.main --opt 3 -o make{{name}}
     ./make{{name}} > demo/{{name}}.new && mv demo/{{name}}.new demo/{{name}}.html
 
-all: (page "cards") (page "dream") (page "finish") (page "wave") (page "flow") (page "pong") (page "trailer") hero
+all: (page "cards") (page "dream") (page "finish") (page "wave") (page "flow") (page "pong") (page "hang") (page "trailer") hero
 
 # The picture on top of the README.
 hero:

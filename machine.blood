@@ -38,6 +38,8 @@ pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps:
     let names: Vec<str> = []
     for c in cells {
         if !(c.low < c.high) || c.start < c.low || c.start > c.high { p.wrong = "$selector: `${c.name}` has to start between its low and its high"; return }
+        if p.cells.contains(c.name) { p.wrong = "$selector: there is another cell `${c.name}` on this page"; return }
+        p.cells.push(c.name.clone())
         for name in ["${c.name}", "${c.name}-new"] {
             p.css("@property --$name{syntax:\"<number>\";inherits:true;initial-value:${exact(c.start)}}@property --$name-up{syntax:\"<number>\";inherits:true;initial-value:${exact(c.start)}}")
             p.css("@keyframes up-$name{from{--$name-up:${exact(c.high)}}to{--$name-up:${exact(c.low)}}}")

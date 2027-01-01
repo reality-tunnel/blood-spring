@@ -11,10 +11,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <style>
 
-@property --points { syntax: '<integer>'; inherits: false; initial-value: 0 } @property --theirs-points { syntax: '<integer>'; inherits: false; initial-value: 0 }
 :root { color-scheme: dark; background: #140309; color: #f3e9d8; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif }
 body { margin: 0; display: grid; justify-items: center; align-content: center; min-height: 100svh; overflow: hidden }
+.sorry { display: none }
+@supports not (timeline-scope: --a) { form { display: none } .sorry { display: block } }
+
+
 form { display: grid; justify-items: center; gap: 14px }
+@property --points { syntax: '<integer>'; inherits: false; initial-value: 0 } @property --theirs-points { syntax: '<integer>'; inherits: false; initial-value: 0 }
 .court { position: relative; width: 720px; height: 420px; background: radial-gradient(closest-side, #3a0d16, #22070d); border-radius: 12px; overflow: hidden; cursor: none; user-select: none; -webkit-user-select: none; touch-action: none }
 .table, .net { position: absolute; inset: 0 }
 .net { left: 359px; width: 2px; background: repeating-linear-gradient(#f3e9d840 0 12px, #0000 12px 24px); inset: 0 auto 0 359px }
@@ -33,9 +37,8 @@ input { position: absolute; opacity: 0; pointer-events: none }
 .start { position: absolute; inset: 0; display: grid; place-items: center; background: #14030999; cursor: pointer } :root:has(#go:checked) .start { display: none }
 .start b, .stop { background: #f3e9d8; color: #2a1a17; font-weight: 650; padding: 10px 24px; border-radius: 6px; cursor: pointer } .stop { visibility: hidden } :root:has(#go:checked) .stop { visibility: visible }
 .start b { font-size: 22px } .court:has(input:focus-visible) { outline: 3px solid #ff8d7a; outline-offset: 3px }
-.say { margin: 0; color: #c9a99f } .sorry { display: none }
-@supports not (timeline-scope: --a) { form { display: none } .sorry { display: block } }
 @media (max-width: 760px) { .court { zoom: .48 } }
+.say { margin: 0; color: #c9a99f }
 
 @property --me{syntax:"<number>";inherits:true;initial-value:210}.court{transition:--me 262ms linear(0, -0.00364 0.2%, 0.02111 3%, 0.12404 7.4%, 0.62968 22%, 0.81686 29%, 0.94199 36%, 1.01786 43.8%, 1.04927 54.2%, 1.02038 74.6%, 1)}
 .court:has(:where(#r0):checked){--me:10}

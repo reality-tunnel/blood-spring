@@ -20,3 +20,18 @@ test "a machine that can't run is refused" {
         assert p.wrong.starts_with(".m") && p.body == ""
     }
 }
+
+test "no two cells of a page share a name" {
+    let p = empty()
+    for _ in 0u64..2 { p.machine(".m", ":root", 0.2, [], [Cell { name: "n", low: 0.0, high: 1.0, next: "0" }]) { _ => () } }
+    assert p.wrong.contains("another cell `n`")
+}
+
+test "what can be thrown has its corner in its middle when it starts" {
+    let p = empty()
+    p.throws("a", wide: 900.0, high: 480.0, size: 80.0, x: 200.0, y: 100.0) { p => p.put("b", "x") }
+    assert p.wrong == "" && p.body.contains("<div class=a-thing><b>x</b></div><div class=a-box><div class=a-grip></div><i></i></div>")
+    // The corner of a box of 640 by 640, six times as large, is a palm's width right of and below the thing.
+    assert p.css.contains("@container style(--m1:0){.m1-old{--a-x:200;--a-y:100;--a-vx:0;--a-vy:0;--a-ox:${exact(200.0 + PALM - HAND * GRIP)};--a-oy:${exact(100.0 + PALM - HAND * GRIP)}}}")
+    assert p.css.contains(".a-hand:has(.a-grip:active){--a-held:1}")
+}

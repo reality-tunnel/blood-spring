@@ -1,0 +1,103 @@
+/// A page where everything hangs from something. Scroll, and it swings. Some of it can be thrown.
+namespace hang
+
+/// Three pendulums, a long, a middle and a short one: seconds for one swing, and how soon it dies down.
+const SWINGS: [(f64, f64); 3] = [(2.6, 0.55), (1.9, 0.75), (1.35, 1.0)]
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("Everything hangs", draw) } }
+
+fn n(x: f64) -> str { page.tenth(x) }
+
+fn exact(x: f64) -> str { spring.decimal((x * 100_000.0).round().to_i64(), 5) }
+
+/// Something on a thread. `long` is the thread in pixels, `swing` which pendulum it is, `by` how much of its swing it
+/// takes, and to which side.
+fn on_thread(mut p: page.Page, class: str, long: f64, swing: u64, by: f64, inside: (mut page.Page) -> ()) {
+    p.html("<div class=\"hangs s$swing $class\" style=\"--long:${n(long)}px;--by:${exact(by)}\"><i></i>")
+    inside(mut p)
+    p.html("</div>")
+}
+
+fn draw(mut p: page.Page) {
+    p.icon(dream.ICON, "icon.png")
+    p.css(LOOK)
+    // Where the page is scrolled to, from 0 to 1.
+    p.css("@property --at{syntax:\"<number>\";inherits:true;initial-value:0}@keyframes at{from{--at:0}to{--at:1}}.page{animation:at linear both;animation-timeline:scroll(root)}")
+    let cells: Vec<page.Cell> = [page.Cell { name: "last", low: 0.0, high: 1.0, next: "var(--at)" }]
+    for i in 0..SWINGS.len() {
+        let (time, fade) = SWINGS[i]
+        let w = 2.0 * std.f64.PI / time
+        // Each round is one step of its matrix, which is exact however long the round is.
+        let m = spring.Spring { stiffness: w * w, damping: 2.0 * fade }.step(0.1)
+        cells.push(page.Cell { name: "turn$i", low: -60.0, high: 60.0, next: "calc(var(--turn$i)*${exact(m.a)} + var(--fast$i)*${exact(m.b)})" })
+        cells.push(page.Cell { name: "fast$i", low: -400.0, high: 400.0, next: "calc(var(--turn$i)*${exact(m.c)} + var(--fast$i)*${exact(m.d)} + var(--push))" })
+        p.css(".s$i{--turn:var(--turn$i-new)}")
+    }
+    p.machine(".page", ":root", 0.1, [page.Step { name: "push", is: "(var(--at) - var(--last))*1500/(1 + max(var(--at) - var(--last),var(--last) - var(--at))*55)" }], cells) { p =>
+        let d = page.Dice { state: 21 }
+        p.tag("section.top") { p =>
+            p.html("<h1 aria-label=\"blood-spring\">")
+            let word = "blood-spring"
+            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9)) { p => p.put("b", word[i..i + 1]) } }
+            p.html("</h1>")
+            p.put("p", "Everything on this page hangs from something. Scroll.")
+        }
+        p.tag("section.lamps") { p =>
+            for i in 0..11u64 {
+                let size = d.within(34.0, 92.0)
+                on_thread(mut p, "lamp", d.within(90.0, 430.0), d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
+            }
+            p.put("p", "The browser says how far you have scrolled. The style sheet works out how fast, and what that does to a pendulum.")
+        }
+        p.tag("section.room-holder") { p =>
+            p.put("h2", "Grab something")
+            p.put("p", "With the mouse. Hold it, swing it, let go.")
+            p.div(".room") { p =>
+                p.throws("ball", wide: 1000.0, high: 560.0, size: 120.0, x: 260.0, y: 120.0) { p => p.html("<svg viewBox=\"-16 -16 32 32\"><circle r=\"16\" fill=\"#fff3cf\"/><circle r=\"9.500\" fill=\"#ff8a4c\"/><circle r=\"5\" fill=\"#24103f\"/><circle r=\"1.300\" fill=\"#fff3cf\"/></svg>") }
+                p.throws("drop", wide: 1000.0, high: 560.0, size: 84.0, x: 540.0, y: 60.0, falls: 6.0, bounce: 0.82) { p => p.html("<svg viewBox=\"0 0 32 32\"><path d=\"M16 29C10 23 2 17 2 10a7 7 0 0 1 14-2a7 7 0 0 1 14 2c0 7-8 13-14 19z\" fill=\"#ff3b2b\"/></svg>") }
+                p.throws("coin", wide: 1000.0, high: 560.0, size: 64.0, x: 780.0, y: 200.0, falls: 8.0, bounce: 0.6) { p => p.html("<svg viewBox=\"-16 -16 32 32\"><circle r=\"16\" fill=\"#ffc247\"/><path d=\"M-5-7V7M5-7V7M-5 0H5\" stroke=\"#7a1022\" stroke-width=\"3.500\"/></svg>") }
+            }
+        }
+        p.tag("section.arcade") { p =>
+            on_thread(mut p, "cabinet", 150.0, 0, 0.07) { p => p.div(".screen") { p => pong.court(mut p) } }
+        }
+        p.tag("section.posters") { p =>
+            p.put("h2", "The others")
+            p.div(".line") { p =>
+                for (i, name, text) in [(0u64, "finish", "CSS that writes CSS"), (1, "flow", "Cover flow"), (2, "wave", "Colour on springs"), (3, "cards", "A deck of cards")] {
+                    on_thread(mut p, "poster", 60.0 + (i * 53 % 90).to_f64(), i % 3, if i % 2 == 0 { 0.55 } else { -0.5 }) { p => p.html("<a href=\"${dream.SITE}$name.html\"><img src=\"${dream.SITE}share-$name.jpg\" alt=\"$text\" width=420 height=210 loading=lazy></a>") }
+                }
+            }
+        }
+        p.tag("section.pool") { p =>
+            p.put("h2", "Not a drop of JavaScript")
+            p.html("<div class=tank><div class=\"s0 deep\"></div><div class=\"s1 near\"></div></div>")
+        }
+        // A drop that goes down with you, on a thread of its own.
+        p.html("<div class=guide><i></i><svg viewBox=\"0 0 40 56\" width=22 height=31><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\" fill=\"#ff3b2b\"/></svg></div>")
+    }
+    p.put("p.sorry", "In this browser nothing swings yet. It needs Chrome, Edge or Safari 26.")
+}
+
+const LOOK: str = "
+:root { color-scheme: dark; background: #140309; color: #f3e9d8; font: 20px/1.5 ui-sans-serif, system-ui, sans-serif }
+body { margin: 0; overflow-x: hidden } .page { position: relative }
+section { position: relative; max-width: 1000px; margin: 0 auto; padding: 0 20px }
+h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 64px; text-align: center } section > p { max-width: 34em; margin: 16px auto; text-align: center; color: #c9a99f }
+/* It turns around the nail, which is as far above it as its thread is long. */
+.hangs { position: relative; padding-top: var(--long); transform-origin: 50% 0; transform: rotate(calc(var(--turn)*var(--by)*1deg)); transition: transform .17s linear }
+.hangs > i { position: absolute; left: 50%; top: 0; width: 1.500px; height: var(--long); background: #f3e9d84d }
+.top { min-height: 100svh } .top h1 { display: flex; justify-content: center; font-size: 132px } .letter b { font-weight: 400; display: block; margin-top: -24px } .top p { margin-top: 90px; font-size: 24px }
+.lamps { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; border-top: 2px solid #f3e9d84d; margin-top: 120px } .lamp svg { display: block; fill: var(--tone); filter: drop-shadow(0 0 26px var(--tone)) } .lamp { margin: 0 -8px } .lamps p { width: 100%; max-width: none; padding: 60px 120px 0; box-sizing: border-box; font-size: 24px }
+.room-holder { margin-top: 260px } .room { position: relative; width: 1000px; height: 560px; margin: 36px 0 0; overflow: hidden; border-radius: 14px; background: radial-gradient(closest-side, #3a0d16, #22070d); user-select: none; -webkit-user-select: none } .room svg { display: block; width: 100%; height: 100% }
+.arcade { margin-top: 200px } .cabinet { width: 800px; margin: 0 auto } .cabinet > i { display: none } .cabinet::before, .cabinet::after { content: ''; position: absolute; top: 0; left: 90px; width: 3px; height: var(--long); background: #f3e9d84d } .cabinet::after { left: auto; right: 90px }
+.screen { background: #4a1131; border-radius: 22px; padding: 34px 40px 26px; box-shadow: inset 0 0 0 3px #ff8fbd80, 0 40px 80px #0008 }
+.posters { margin-top: 240px; max-width: 1040px } .line { display: grid; grid-template-columns: 1fr 1fr; gap: 0 60px; margin-top: 60px; border-top: 2px solid #f3e9d84d } .poster img { display: block; width: 100%; height: auto; border-radius: 10px }
+.pool { margin-top: 240px; max-width: none; padding: 0 } .tank { position: relative; height: 62vh; margin-top: 60px; overflow: hidden }
+.deep, .near { position: absolute; left: -20%; width: 140%; height: 160%; top: 90px; background: #8f1020; transform: rotate(calc(var(--turn)*.16deg)); transition: transform .17s linear } .near { top: 130px; background: #d3121f; transform: rotate(calc(var(--turn)*-.22deg)) }
+.guide { position: fixed; right: 26px; top: 0; height: calc((100vh - 60px)*var(--at) + 6px); pointer-events: none } .guide i { position: absolute; left: 10px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 0; top: 100%; transform-origin: 50% 0; transform: rotate(calc(var(--turn1-new)*.9deg)); transition: transform .17s linear }
+.sorry { display: none }
+@supports not (timeline-scope: --a) { .room-holder, .arcade { display: none } .sorry { display: block; text-align: center } }
+@media (max-width: 1040px) { .room, .cabinet, .top h1 { zoom: .7 } } @media (max-width: 720px) { .room, .cabinet, .top h1 { zoom: .36 } .lamps { zoom: .5 } .lamps p { padding: 60px 20px 0; zoom: 1.6 } .line { grid-template-columns: 1fr } h2 { font-size: 44px } }
+@media (prefers-reduced-motion: reduce) { .hangs, .deep, .near, .guide svg { transform: none !important } }
+"

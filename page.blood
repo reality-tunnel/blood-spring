@@ -26,6 +26,8 @@ pub struct Page {
     plays: u64
     /// The name of its stops, and how many there are.
     turning: str, stations: u64
+    /// The cells of all its machines.
+    cells: Vec<str>
     wrong: str
 }
 
@@ -270,7 +272,7 @@ fn Page.both_ways(p: Page) fails { Broken } {
 
 /// The whole page as HTML, and its scene as text.
 pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     let moves = ""
@@ -291,7 +293,7 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
 /// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
 /// its own size, WebKit puts such HTML in the wrong place.
 pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, wrong: "" }
+    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" }
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
