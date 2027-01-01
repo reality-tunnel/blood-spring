@@ -6,6 +6,7 @@ test "a page is nested as it is written, and text stays text" {
     let (html, _) = provide { std.tasks.PoolTasks } {
         write("T") { p =>
             p.css("b{color:red}")
+            p.share("It's \"b\"", "https://x.y/", "https://x.y/z.jpg")
             p.div(".a.b#c") { p =>
                 p.tag("b[title=x \"y\"][hidden]") { p => p.text("1 < 2 & 3") }
                 p.put("i", "4")
@@ -13,6 +14,7 @@ test "a page is nested as it is written, and text stays text" {
         }?
     }
     assert html.contains("<style>\nb{color:red}\n</style>")
+    assert html.contains("<title>T</title>\n<meta property=\"og:title\" content=\"T\">") && html.contains("content=\"It's &quot;b&quot;\"") && html.contains("summary_large_image")
     assert html.ends_with("<div id=\"c\" class=\"a b\"><b title=\"x &quot;y&quot;\" hidden=\"\">1 &lt; 2 &amp; 3</b><i>4</i></div>\n")
 }
 
@@ -142,7 +144,7 @@ test "a choice can have any text" {
 }
 
 fn springs_for(opens: [str], closes: [str]) -> str {
-    let p = Page { title: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
+    let p = Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, wrong: "" }
     p.choice("feel", ["Calm", "2 Fast"])
     p.choice("colour", ["Red", "Blue"])
     for x in opens { p.opens(x, "pull: 9; drag: 9") }

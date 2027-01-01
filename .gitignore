@@ -9,3 +9,4 @@ demo/inline.html
 *.new
 browser/exact_*.json
 browser/clicks.json
+/.site/

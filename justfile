@@ -34,3 +34,9 @@ check name moments="100":
     ./make{{name}} scene > demo/{{name}}.scene
     uv run -q --with numpy python3 browser/exact_scene.py {{name}} {{moments}}
     node browser/check_scene.mjs {{name}}
+
+# Puts the pages online: https://reality-tunnel.github.io/blood-spring/
+site:
+    rm -rf .site && git worktree prune && git worktree add --detach .site
+    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/trailer.html ../assets/share.jpg . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
+    git worktree remove --force .site && git branch -D gh-pages-new

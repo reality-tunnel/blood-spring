@@ -4,7 +4,7 @@
 
 :root { color-scheme: dark; background: #16060a; color: #f3e9d8 }
 body { margin: 0 }
-main { display: grid; justify-items: center; overflow: hidden; padding: 12px 0 24px }
+main { display: grid; grid-template-columns: 100%; justify-items: center; align-content: center; min-height: 100svh; box-sizing: border-box; overflow: hidden; padding: 12px 0 24px }
 .stage { position: relative; width: 960px; height: 540px; perspective: 1300px }
 .room { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; animation: sway 17s ease-in-out infinite alternate }
 @keyframes sway { from { transform: rotateX(-6deg) rotateY(-32deg) } to { transform: rotateX(4deg) rotateY(32deg) } }
@@ -20,12 +20,14 @@ b { counter-reset: sign var(--sign); color: color-mix(in srgb, #ff6a55, #f3e9d8 
 b::before { content: counter(sign, letters); animation-delay: calc(var(--at) * 45ms) !important }
 @keyframes say { 0%, 8% { visibility: hidden } 9%, 62% { visibility: visible } 65%, to { visibility: hidden } }
 .dream { --warm: .6 } :root:has(#warm0:checked) .dream { --warm: .3 } :root:has(#warm2:checked) .dream { --warm: 1.2 }
-form { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; font: 15px/1 ui-sans-serif, system-ui, sans-serif }
+form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; font: 15px/1 ui-sans-serif, system-ui, sans-serif }
 label { display: grid; place-items: center; height: 36px; padding: 0 14px; box-sizing: border-box; border-radius: 4px; cursor: pointer }
-label.gap { margin-left: 24px }
+.group { display: flex; gap: 4px }
+.more { margin: 22px 0 0; font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; color: #c9a99f }
+.more a { color: #ff8d7a; text-underline-offset: 3px }
 label:has(:checked) { background: #f3e9d8; color: #2a1a17 } label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px }
 input { position: absolute; opacity: 0; pointer-events: none }
-@media (max-width: 980px) { .stage { zoom: .72 } .dream { font-size: 21px } } @media (max-width: 600px) { .stage { zoom: .4 } .dream { font-size: 12px } label.gap { margin-left: 0 } }
+@media (max-width: 980px) { .stage { zoom: .72 } .dream { font-size: 21px } } @media (max-width: 600px) { .stage { zoom: .62 } .dream { font-size: min(13.5px, 3.5vw) } }
 @media (prefers-reduced-motion: reduce) { .room, .beat, b::before { animation: none !important } .strip { transition: none } }
 
 
