@@ -78,3 +78,5 @@ The catch with plain CSS transitions is that reversing one mid-flight kills its 
 You need Blood 0.0.28 and [just](https://github.com/casey/just).
 
 More on the [`demos`](../../tree/demos) branch: a map that unfolds, 20,000 notifications, and a GPT that tells its own life story.
+
+MIT. The GPT learned from MIT-licensed code, [listed here](gpt/NOTICE.md).
