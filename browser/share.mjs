@@ -18,7 +18,7 @@ const pages = {
         act: async p => { await p.evaluate(() => { document.querySelector("#go-1").checked = true; }); await at(p, 130); },
     },
     pong: {
-        say: ["Pong,", "in CSS."], css: "form>*:not(.court){display:none!important}body{display:block!important}.court{position:absolute!important;left:486px;top:92px;zoom:1.08}",
+        say: ["Pong,", "in CSS."], css: "form>*:not(.court){display:none!important}body{display:block!important}.court{position:absolute!important;left:500px;top:110px;zoom:1}",
         act: async p => { await p.locator(".start").click(); await p.mouse.move(900, 250); await p.waitForTimeout(3300); },
     },
     cards: {
