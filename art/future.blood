@@ -1,0 +1,140 @@
+/// A profile as GitHub might draw it one day: the contribution graph says welcome and then looks at you,
+/// and below it a pull request wants to merge your reality.
+namespace future
+
+const WIDE: u64 = 53
+const PITCH: f64 = 15.6
+/// Seconds for both pictures of the graph.
+const ROUND: f64 = 12.0
+const WORD: [[str; 7]; 8] = [
+    ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"]
+    ["#####", "#....", "#....", "####.", "#....", "#....", "#####"]
+    ["#....", "#....", "#....", "#....", "#....", "#....", "#####"]
+    [".####", "#....", "#....", "#....", "#....", "#....", ".####"]
+    [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."]
+    ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"]
+    ["#####", "#....", "#....", "####.", "#....", "#....", "#####"]
+    ["#....", "#....", "#....", "#....", "#....", ".....", "#...."]
+]
+/// What a cell can be: GitHub's own greens from nothing to much, and the eye of Reality Tunnel.
+const TONES: [str; 8] = ["#151b23", "#033a16", "#196c2e", "#56f288", "#fff3cf", "#ff8a4c", "#3a1766", "#bf3078"]
+
+const SANS: str = "'Mona Sans',-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
+const MONO: str = "'Monaspace Neon',ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace"
+
+pub fn main() -> u8 { provide { std.sys.Host } { show() } }
+
+fn show() -> u8 needs { std.sys.Stdio } { try { std.sys.Stdio.write_out(draw())?; 0 } catch { std.sys.IoError { .. } => 1 } }
+
+fn says(x: u64, y: u64) -> bool {
+    if x < 5 { return false }
+    let letter = (x - 5) / 6
+    let part = (x - 5) % 6
+    letter < 8 && part < 5 && WORD[letter][y].byte(part) == '#'
+}
+
+/// The tone of a cell while the graph is an eye.
+fn eye(x: u64, y: u64, rest: u64) -> u64 {
+    let a = x.to_f64() - 26.0
+    let b = y.to_f64() - 3.0
+    let lid = 15.0 * (1.0 - std.f64.pow(b.abs() / 3.8, 1.7))
+    let far = std.f64.sqrt(a * a + b * b)
+    if far < 0.5 { return 4 }
+    if far < 1.6 { return 6 }
+    if far < 3.3 { return 5 }
+    if a.abs() <= lid { return 4 }
+    // The tunnel around it.
+    if a.abs() <= lid + 2.0 { return 7 }
+    if a.abs() <= lid + 5.0 { return 6 }
+    rest
+}
+
+/// How far a spring is that was let go at 0.
+fn sprung(t: f64) -> f64 { if t <= 0.0 { 0.0 } else { 1.0 - std.f64.exp(-5.0 * t) * (std.f64.cos(11.0 * t) + 5.0 / 11.0 * std.f64.sin(11.0 * t)) } }
+
+fn graph() -> (str, str) {
+    let css = ""
+    let out = ""
+    let seen: Vec<str> = []
+    let d = page.Dice { state: 11 }
+    for x in 0..WIDE { for y in 0..7u64 {
+        let luck = d.next()
+        // Calm around the letters, or they get lost.
+        let rest: u64 = if x > 3 && x < 48 { if luck < 0.86 { 0 } else { 1 } } else if luck < 0.5 { 0 } else if luck < 0.8 { 1 } else { 2 }
+        let first: u64 = if says(x, y) { 3 } else { rest }
+        let then = eye(x, y, rest)
+        let name = "c$first$then"
+        if !seen.contains(name) {
+            seen.push(name.clone())
+            let a = color.of(TONES[first]) catch { color.Unknown { .. } => continue }
+            let b = color.of(TONES[then]) catch { color.Unknown { .. } => continue }
+            let light = color.of("#b9a2ff") catch { color.Unknown { .. } => continue }
+            let way: Vec<color.Color> = []
+            let size: Vec<art.At> = []
+            for k in 0u64..481 {
+                let t = k.to_f64() / 480.0 * ROUND
+                // To the eye at 5 seconds and back at 10.5, each time with a wave of light ahead.
+                let there = sprung(t - 5.0) - sprung(t - 10.5)
+                let wave = std.f64.exp(-std.f64.pow((t - 5.0) / 0.13, 2.0)) + std.f64.exp(-std.f64.pow((t - 10.5) / 0.13, 2.0))
+                way.push(a.to(b, there.clamp(0.0, 1.0)).to(light, 0.55 * wave))
+                size.push(art.At { x: 0.0, y: 0.0, size: 1.0 + 0.5 * wave - 0.0001 })
+            }
+            css.push("${page.shades("f$name", "fill", way, 0.02)}${if seen.len() == 1 { art.frames("pop", size, 0.3, 8.0) } else { "" }}.$name{fill:${TONES[first]};animation:f$name ${ROUND}s linear infinite,pop ${ROUND}s linear infinite}\n")
+        }
+        let far = std.f64.sqrt(std.f64.pow(x.to_f64() - 26.0, 2.0) + std.f64.pow((y.to_f64() - 3.0) * 2.2, 2.0))
+        out.push("<g transform=\"translate(${page.tenth(34.0 + x.to_f64() * PITCH)} ${page.tenth(64.0 + y.to_f64() * PITCH)})\"><path class=\"$name\" style=\"animation-delay:${spring.decimal((far * 32.0 - 12000.0).round().to_i64(), 3)}s\" d=\"M-3.500-6h7a2.500 2.500 0 0 1 2.500 2.500v7a2.500 2.500 0 0 1-2.500 2.500h-7a2.500 2.500 0 0 1-2.500-2.500v-7a2.500 2.500 0 0 1 2.500-2.500z\"/></g>")
+    } }
+    (css, out)
+}
+
+/// A line that is typed once, from `start` on.
+fn typed(text: str, x: f64, y: f64, class: str, start: f64) -> str {
+    let out = "<text class=\"$class\" x=\"${page.tenth(x)}\" y=\"${page.tenth(y)}\">"
+    for i in 0..text.len() { out.push("<tspan class=\"k\" style=\"animation-delay:${spring.decimal(((start + i.to_f64() * 0.028) * 1000.0).round().to_i64(), 3)}s\">${text[i..i + 1]}</tspan>") }
+    out.push("</text>")
+    out
+}
+
+fn draw() -> str {
+    let (css, cells) = graph()
+    let rows = ""
+    let checks = [("eyes", "You're looking through mine now"), ("by-day", "Humans + computers at Workday"), ("by-night", "Teaching CSS to think"), ("pronouns", "he/his in most realities")]
+    for i in 0..checks.len() {
+        let (name, text) = checks[i].clone()
+        let y = 452.0 + i.to_f64() * 52.0
+        let start = 0.8 + i.to_f64() * 0.55
+        rows.push("<path d=\"M88 ${page.tenth(y - 34.0)}H848\" stroke=\"#30363d\"/><g transform=\"translate(116 ${page.tenth(y - 8.0)})\"><circle class=\"ring\" r=\"11\" style=\"animation-delay:${page.tenth(start)}s\"/><path class=\"tick\" d=\"M-5 0l3.500 3.700L5.500-4\" style=\"animation-delay:${spring.decimal(((start + text.len().to_f64() * 0.028 + 0.1) * 1000.0).round().to_i64(), 3)}s\"/></g><text class=\"mono\" x=\"142\" y=\"${page.tenth(y)}\">$name</text>${typed(text, 262.0, y, "say", start)}")
+    }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 880 740\" width=\"880\" height=\"740\" role=\"img\"><title>Welcome. Merge your reality into mine.</title><style>
+$css@keyframes key{from{opacity:0}to{opacity:1}}.k{animation:key 1ms both}
+@keyframes tick{from{stroke-dashoffset:16}to{stroke-dashoffset:0}}.tick{fill:none;stroke:#0d1117;stroke-width:2.500;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;animation:tick .25s ease-out both}
+@keyframes ring{from{transform:scale(0)}60%{transform:scale(1.2)}to{transform:scale(1)}}.ring{fill:#3fb950;animation:ring .4s ease-out both}
+@keyframes flow{to{stroke-dashoffset:-340}}.flow{animation:flow 3.4s linear infinite}
+@keyframes sheen{0%,55%{transform:translateX(-260px)}85%,to{transform:translateX(330px)}}.sheen{animation:sheen 5s ease-in-out infinite}
+@keyframes drift{to{transform:translateX(-880px)}}.drift{animation:drift 14s linear infinite}
+text{font:20px $SANS;fill:#e6edf3}.small{font-size:15px;fill:#9198a1}.title{font-size:33px;font-weight:600}.mono{font:16px $MONO;fill:#9198a1}.chip{font:16px $MONO;fill:#79c0ff}.say{font-size:21px;font-weight:500}.b{font-weight:600}
+$REDUCE</style><defs>
+<linearGradient id=\"edge\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" x2=\"880\" spreadMethod=\"repeat\"><stop stop-color=\"#3fb950\"/><stop offset=\".25\" stop-color=\"#58a6ff\"/><stop offset=\".5\" stop-color=\"#bc8cff\"/><stop offset=\".75\" stop-color=\"#ff7b9c\"/><stop offset=\"1\" stop-color=\"#3fb950\"/></linearGradient>
+<linearGradient id=\"glass\" x2=\"0\" y2=\"1\"><stop stop-color=\"#1b2330\"/><stop offset=\"1\" stop-color=\"#10151d\"/></linearGradient>
+<linearGradient id=\"go\" x2=\"0\" y2=\"1\"><stop stop-color=\"#2fbf52\"/><stop offset=\"1\" stop-color=\"#1a7f37\"/></linearGradient>
+<linearGradient id=\"shine\"><stop stop-color=\"#fff\" stop-opacity=\"0\"/><stop offset=\".5\" stop-color=\"#fff\" stop-opacity=\".45\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>
+<radialGradient id=\"haze\" cx=\".5\" cy=\"0\" r=\".8\"><stop stop-color=\"#3a1766\" stop-opacity=\".75\"/><stop offset=\"1\" stop-color=\"#3a1766\" stop-opacity=\"0\"/></radialGradient>
+<clipPath id=\"all\"><rect width=\"880\" height=\"740\" rx=\"16\"/></clipPath><clipPath id=\"button\"><rect x=\"88\" y=\"656\" width=\"250\" height=\"52\" rx=\"10\"/></clipPath>
+<mask id=\"lines\"><path d=\"M16 1.500H864A14.500 14.500 0 0 1 878.500 16V724A14.500 14.500 0 0 1 864 738.500H16A14.500 14.500 0 0 1 1.500 724V16A14.500 14.500 0 0 1 16 1.500Z\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\"/></mask></defs>
+<g clip-path=\"url(#all)\"><rect width=\"880\" height=\"740\" fill=\"#0d1117\"/><rect width=\"880\" height=\"420\" fill=\"url(#haze)\"/>
+<g mask=\"url(#lines)\"><rect class=\"drift\" width=\"1760\" height=\"740\" fill=\"url(#edge)\"/></g>
+<text class=\"small\" x=\"28\" y=\"36\">∞ contributions in this reality</text><text class=\"small\" x=\"852\" y=\"36\" text-anchor=\"end\">less real  <tspan fill=\"#196c2e\">■</tspan> <tspan fill=\"#56f288\">■</tspan> <tspan fill=\"#ff8a4c\">■</tspan> <tspan fill=\"#bf3078\">■</tspan>  more real</text>
+$cells
+<path d=\"M44 236V620\" stroke=\"#30363d\" stroke-width=\"3\"/><path class=\"flow\" d=\"M44 236V620\" stroke=\"url(#edge)\" stroke-width=\"3\" stroke-dasharray=\"60 280\"/>
+<text class=\"title\" x=\"88\" y=\"262\">Merge your reality into mine <tspan fill=\"#9198a1\" font-weight=\"300\">#∞</tspan></text>
+<g transform=\"translate(44 250)\"><circle r=\"21\" fill=\"#238636\"/><g fill=\"none\" stroke=\"#fff\" stroke-width=\"2.200\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"-6\" cy=\"-7\" r=\"2.700\"/><circle cx=\"-6\" cy=\"8\" r=\"2.700\"/><circle cx=\"7\" cy=\"8\" r=\"2.700\"/><path d=\"M-6-4V5M7 5V-2a5 5 0 0 0-5-5H0M3-10.500L-.5-7 3-3.500\"/></g></g>
+<text class=\"small\" x=\"88\" y=\"300\" textLength=\"288\" style=\"font-size:18px\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan> into</text><rect x=\"386\" y=\"280\" width=\"148\" height=\"28\" rx=\"7\" fill=\"#388bfd26\"/><text class=\"chip\" x=\"460\" y=\"299.500\" text-anchor=\"middle\">reality-tunnel</text><text class=\"small\" x=\"545\" y=\"300\" style=\"font-size:18px\">from</text><rect x=\"595\" y=\"280\" width=\"130\" height=\"28\" rx=\"7\" fill=\"#388bfd26\"/><text class=\"chip\" x=\"660\" y=\"299.500\" text-anchor=\"middle\">your-reality</text>
+<rect x=\"72.500\" y=\"332.500\" width=\"783\" height=\"302\" rx=\"12\" fill=\"url(#glass)\" stroke=\"#3d444d\"/><text class=\"b\" x=\"100\" y=\"368\">All checks have passed</text><text class=\"small\" x=\"100\" y=\"394\">4 successful checks, in this reality</text>
+<g transform=\"translate(44 372)\"><circle r=\"21\" fill=\"#1f6feb\"/><path d=\"M-8 0l5 5.500L8.500-5.500\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>
+$rows
+<rect x=\"88\" y=\"656\" width=\"250\" height=\"52\" rx=\"10\" fill=\"url(#go)\"/><g clip-path=\"url(#button)\"><path class=\"sheen\" d=\"M88 656h90l-40 52h-90z\" fill=\"url(#shine)\"/></g><rect x=\"88.500\" y=\"656.500\" width=\"249\" height=\"51\" rx=\"9.500\" fill=\"none\" stroke=\"#fff3\"/><text class=\"b\" x=\"213\" y=\"689\" text-anchor=\"middle\" style=\"fill:#fff\">Merge realities</text>
+<text class=\"small\" x=\"362\" y=\"689\" style=\"font-size:19px\">or send a signal: <tspan fill=\"#79c0ff\" text-decoration=\"underline\">@vibdev on X</tspan></text>
+</g></svg>\n"
+}
+
+const REDUCE: str = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
