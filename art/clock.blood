@@ -1,0 +1,62 @@
+/// Motion that was worked out beforehand, as keyframes: as few as it takes.
+namespace art
+
+/// Where something is at one moment: moved, turned and sized.
+@derive(Copy)
+struct At { x: f64, y: f64, turn: f64 = 0.0, size: f64 = 1.0 }
+
+/// Springs in a row. The first is pulled to where it should be, each other by its neighbours, and all of
+/// them a little by the goal itself (`ground`), or the last would sway for ever.
+struct Row { pull: f64, link: f64, ground: f64, drag: f64 }
+
+/// How far each of `n` springs is on its way from 0 to 1, `steps` times in `seconds`.
+fn Row.step(r: Row, n: u64, seconds: f64, steps: u64) -> Vec<Vec<f64>> {
+    let u: Vec<f64> = Vec.filled(n, 0.0)
+    let v: Vec<f64> = Vec.filled(n, 0.0)
+    let out: Vec<Vec<f64>> = []
+    let h = seconds / steps.to_f64() / 20.0
+    for _ in 0..steps {
+        out.push(u.clone())
+        for _ in 0u64..20 {
+            for i in 0..n {
+                let force = r.ground * (1.0 - u[i]) + (if i == 0 { r.pull * (1.0 - u[0]) } else { r.link * (u[i - 1] - u[i]) }) + (if i + 1 < n { r.link * (u[i + 1] - u[i]) } else { 0.0 })
+                v[i] += h * (force - r.drag * v[i])
+            }
+            for i in 0..n { u[i] += h * v[i] }
+        }
+    }
+    out
+}
+
+/// Keyframes for a way that comes back to its start, never more than `room` pixels off, `arm` being how
+/// far the thing reaches from its middle.
+fn frames(name: str, way: [At], room: f64, arm: f64 ) -> str {
+    let n = way.len()
+    let keep: Vec<u64> = [0]
+    let i: u64 = 0
+    while i < n - 1 {
+        let j = i + 1
+        while j + 1 < n && straight(way, i, j + 1, room, arm) { j += 1 }
+        keep.push(j)
+        i = j
+    }
+    let out = "@keyframes $name{"
+    for k in keep {
+        let a = way[k]
+        out.push("${spring.decimal((k.to_f64() / (n - 1).to_f64() * 10000.0).round().to_i64(), 2)}%{transform:translate(${page.tenth(a.x)}px,${page.tenth(a.y)}px)${if a.turn == 0.0 { "" } else { " rotate(${page.tenth(a.turn)}deg)" }}${if a.size == 1.0 { "" } else { " scale(${spring.decimal((a.size * 1000.0).round().to_i64(), 3)})" }}}")
+    }
+    out.push("}")
+    out
+}
+
+fn straight(way: [At], i: u64, j: u64, room: f64, arm: f64) -> bool {
+    let a = way[i]
+    let b = way[j]
+    for k in i + 1..j {
+        let t = (k - i).to_f64() / (j - i).to_f64()
+        let c = way[k]
+        let off = (a.x + (b.x - a.x) * t - c.x).abs() + (a.y + (b.y - a.y) * t - c.y).abs() + std.f64.min(arm, 700.0 / std.f64.max(c.size, 0.01)) * (a.size + (b.size - a.size) * t - c.size).abs() + arm * (a.turn + (b.turn - a.turn) * t - c.turn).abs() * 0.01745
+        if off > room { return false }
+    }
+    true
+}

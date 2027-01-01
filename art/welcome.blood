@@ -1,0 +1,70 @@
+/// Welcome: eight letters on a string, and somebody plucks it.
+namespace welcome
+
+const LONG: f64 = 6.0
+const STEPS: u64 = 720
+/// The string, in so many short pieces. Both ends are tied down.
+const PIECES: u64 = 36
+const FROM: f64 = 30.0
+const WIDE: f64 = 940.0
+const WORD: str = "WELCOME!"
+/// The middle of each letter, as wide as they are.
+const PLACES: [f64; 8] = [-277.5, -184.5, -109.5, -29.5, 59.5, 156.5, 246.5, 308.5]
+
+pub fn main() -> u8 { provide { std.sys.Host } { show() } }
+
+fn show() -> u8 needs { std.sys.Stdio } { try { std.sys.Stdio.write_out(draw())?; 0 } catch { std.sys.IoError { .. } => 1 } }
+
+/// How far each knot of the string is from its rest, downwards, through one round of the clock.
+fn pluck() -> Vec<Vec<f64>> {
+    let n = PIECES + 1
+    let u: Vec<f64> = Vec.filled(n, 0.0)
+    let v: Vec<f64> = Vec.filled(n, 0.0)
+    let out: Vec<Vec<f64>> = []
+    let h = LONG / STEPS.to_f64() / 20.0
+    // Twice round, so that the end fits the start.
+    for k in 0..2 * STEPS + 1 {
+        if k >= STEPS { out.push(u.clone()) }
+        let time = (k % STEPS).to_f64() * LONG / STEPS.to_f64()
+        for _ in 0u64..20 {
+            for i in 1..n - 1 {
+                let force = 2600.0 * (u[i - 1] + u[i + 1] - 2.0 * u[i]) - 1.05 * v[i]
+                // A finger pulls it down near the left end, and lets go.
+                if time > 0.15 && time < 0.75 && i == 7 { force += 900.0 * (46.0 * std.f64.sin((time - 0.15) / 0.6 * std.f64.PI / 2.0) - u[i]) * 40.0 - 400.0 * v[i] }
+                v[i] += h * force
+            }
+            for i in 1..n - 1 { u[i] += h * v[i] }
+        }
+    }
+    out
+}
+
+fn draw() -> str {
+    let u = pluck()
+    let css = ""
+    let string = ""
+    let gap = WIDE / PIECES.to_f64()
+    for i in 0..PIECES {
+        let way: Vec<art.At> = [art.At { x: 0.0, y: (at[i] + at[i + 1]) / 2.0, turn: std.f64.atan2(at[i + 1] - at[i], gap) * 180.0 / std.f64.PI + 0.0001 } for at in u]
+        css.push("${art.frames("s$i", way, 0.7, gap / 2.0)}.s$i{animation:s$i 6s linear infinite}\n")
+        string.push("<g transform=\"translate(${page.tenth(FROM + (i.to_f64() + 0.5) * gap)} 112)\"><path class=\"s$i\" d=\"M${page.tenth(-gap / 2.0 - 0.6)} 0H${page.tenth(gap / 2.0 + 0.6)}\"/></g>")
+    }
+    let word = ""
+    for k in 0..WORD.len() {
+        let x = 500.0 + PLACES[k]
+        let knot = (x - FROM) / gap
+        let i = knot.floor().to_u64()
+        let part = knot - knot.floor()
+        let way: Vec<art.At> = [art.At { x: 0.0, y: at[i] * (1.0 - part) + at[i + 1] * part, turn: std.f64.atan2(at[i + 2] - at[i - 1], 3.0 * gap) * 180.0 / std.f64.PI * 1.3 + 0.0001 } for at in u]
+        css.push("${art.frames("w$k", way, 0.7, 45.0)}.w$k{animation:w$k 6s linear infinite}\n")
+        let letter = WORD[k..k + 1]
+        word.push("<g transform=\"translate(${page.tenth(x)} 104)\"><g class=\"w$k\"><text y=\"5\" class=\"deep\">$letter</text><text>$letter</text></g></g>")
+    }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 170\" width=\"1000\" height=\"170\" role=\"img\" aria-label=\"Welcome!\"><style>
+$css@keyframes drift{to{transform:translateX(-2000px)}}.sky{animation:drift 12s ease-in-out infinite alternate}
+text{font:900 84px system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;text-anchor:middle;fill:#fff}.deep{fill:#3b2a8c;opacity:.45}
+path{stroke:#fff;stroke-width:4;stroke-linecap:round}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style><defs><linearGradient id=\"sky\"><stop offset=\"0\" stop-color=\"#fc5c7d\"/><stop offset=\".5\" stop-color=\"#6a82fb\"/><stop offset=\"1\" stop-color=\"#05dfd7\"/></linearGradient><clipPath id=\"card\"><rect width=\"1000\" height=\"170\" rx=\"14\"/></clipPath></defs>
+<g clip-path=\"url(#card)\"><rect class=\"sky\" width=\"3000\" height=\"170\" fill=\"url(#sky)\"/><circle cx=\"30\" cy=\"112\" r=\"6\" fill=\"#fff\"/><circle cx=\"970\" cy=\"112\" r=\"6\" fill=\"#fff\"/>$string$word</g></svg>\n"
+}
