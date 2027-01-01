@@ -64,11 +64,17 @@ fn draw(mut p: page.Page) {
         let m = spring.Spring { stiffness: w * w, damping: 2.0 * fade }.step(0.1)
         cells.push(page.Cell { name: "turn$i", low: -60.0, high: 60.0, next: "calc(var(--turn$i)*${exact(m.a)} + var(--fast$i)*${exact(m.b)})" })
         cells.push(page.Cell { name: "fast$i", low: -400.0, high: 400.0, next: "calc(var(--turn$i)*${exact(m.c)} + var(--fast$i)*${exact(m.d)} + var(--push))" })
-        p.css(".s$i{--turn:var(--turn$i-new)}")
+        p.hears(".s$i", "turn$i")
+        p.css(".s$i{--sway:var(--turn$i-heard)}")
     }
     // It scrolls in here and not in the window, so that the drop can hang over its scrollbar.
     p.html("<div class=scroller tabindex=0 autofocus>")
-    p.machine(".page", ":root", 0.1, [page.Step { name: "push", is: "(var(--at) - var(--last))*1500/(1 + max(var(--at) - var(--last),var(--last) - var(--at))*55)" }], cells) { p =>
+    let push = "(var(--at) - var(--LAST))*1500/(1 + max(var(--at) - var(--LAST),var(--LAST) - var(--at))*55)"
+    // The liquid is pushed as the strings are.
+    p.hears(".tank", "last")
+    p.css(".tank{--push:calc(${push.replace("LAST", "last-heard")})}")
+    p.hears(".guide svg", "turn1")
+    p.machine_beside(".page", ":root", 0.1, [page.Step { name: "push", is: push.replace("LAST", "last") }], cells) { p =>
         let d = page.Dice { state: 21 }
         let word = "blood-spring"
         let letters = title(mut d)
@@ -140,7 +146,8 @@ body { margin: 0; overflow: hidden } .page { position: relative; overflow: clip 
 section { position: relative; max-width: 1000px; margin: 0 auto; padding: 0 20px }
 h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 64px; text-align: center }
 /* It turns around the nail, which is as far above it as its thread is long. */
-.hangs { position: relative; padding-top: var(--long); transform-origin: 50% 0; transform: rotate(calc(var(--turn)*var(--by)*1deg)); transition: transform .17s linear }
+.hangs { position: relative; padding-top: var(--long); transform-origin: 50% 0; transform: rotate(calc(var(--sway)*var(--by)*1deg)); transition: --sway .17s linear }
+@property --sway { syntax: '<number>'; inherits: false; initial-value: 0 }
 .hangs > i { position: absolute; left: 50%; top: 0; width: 1.500px; height: var(--long); background: #f3e9d84d }
 .top { min-height: 100svh } .top h1 { display: flex; justify-content: center; font-size: 132px } .letter b { font-weight: 400; display: block; margin-top: -24px }
 .lamps { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; border-top: 2px solid #f3e9d84d; margin-top: 120px } .lamp svg { display: block; fill: var(--tone); filter: drop-shadow(0 0 26px var(--tone)) } .lamp { margin: 0 -8px }
@@ -180,9 +187,10 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 .tank::after { content: ''; position: absolute; inset: 250px 0 0; border: 3px solid #f3e9d83d; border-top: 0; border-radius: 0 0 46px 46px; background: linear-gradient(90deg, #fff0 2%, #ffffff1f 3.500%, #ffffff14 6%, #fff0 7.500%); pointer-events: none }
 .blood-back { background: #7d0f1c } .blood-rim { background: #ff7a5c } .blood-front { background: linear-gradient(#e8202e 360px, #b01420 460px, #5a0a12 700px, #2a0509) }
 .blood-fall { width: 22px; height: 31px; background: #e8202e; clip-path: path('M11 0C13 8 21 13 21 20.500A10 10 0 0 1 1 20.500C1 13 9 8 11 0Z') } .blood-splash { width: 11px; height: 11px; border-radius: 50%; background: #ff5a48 }
-.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc(70vh*var(--at) + 12vh); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; transform: rotate(calc(var(--turn1-new)*.9deg)); transition: transform .17s linear }
+.guide { position: fixed; right: 0; top: 0; width: 64px; height: calc(70vh*var(--at) + 12vh); pointer-events: none } .guide i { position: absolute; left: 31px; top: 0; bottom: 0; width: 1.500px; background: #f3e9d84d } .guide svg { position: absolute; left: 14px; top: 100%; transform-origin: 50% 0; --sway: var(--turn1-heard); transform: rotate(calc(var(--sway)*.9deg)); transition: --sway .17s linear }
 /* Picked up, a thing is a little larger, and lands again when it's let go. */
 .ball-thing > svg, .drop-thing > svg, .coin-thing > svg { scale: calc(1 + .16*var(--held)); transition: scale .35s cubic-bezier(.3, 1.9, .5, 1); overflow: visible } .ball-thing { --held: var(--ball-held) } .drop-thing { --held: var(--drop-held) } .coin-thing { --held: var(--coin-held) }
+/* A letter never lies on one of them, or it could not be picked up. */ .ball-hand, .drop-hand, .coin-hand { z-index: 1 }
 .ball-grip, .drop-grip, .coin-grip { cursor: grab } .ball-grip:active, .drop-grip:active, .coin-grip:active { cursor: grabbing }
 .iris { translate: calc(var(--ball-held)*clamp(-4, var(--ball-vx-new)*.09, 4)*1px) calc(var(--ball-held)*clamp(-4, var(--ball-vy-new)*.09, 4)*1px); transition: translate .2s } .pupil { scale: calc(1 + .5*var(--ball-held)); transition: scale .25s }
 .ball-hand:has(.ball-grip:active) .ball-thing { rotate: 0deg } .drop-hand:has(.drop-grip:active) path { animation: panic .32s ease-in-out infinite alternate; transform-origin: 16px 17px } @keyframes panic { from { transform: scale(.9, 1.04) } to { transform: scale(1.16, 1.02) } }

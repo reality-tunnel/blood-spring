@@ -52,3 +52,11 @@ test "a number that is told can be heard further out" {
     assert p.wrong == "" && p.body == "<div class=n1><div class=\"all\"><div class=\"deep\"><div class=tells><u class=tells-lost></u></div></div></div></div>"
     assert p.css.contains(".n1{timeline-scope:--lost-box}.n1>*{animation:up-lost linear both;animation-timeline:--lost-box}") && p.css.contains(".tells-lost{top:calc((clamp(0,var(--x),1) - 0)*4000px + .0078px);view-timeline:--lost-box block}")
 }
+
+test "what stands beside a machine isn't in it, and hears only what it asks for" {
+    let p = empty()
+    p.machine_beside(".m", ":root", 0.2, [], [Cell { name: "n", start: 1.0, low: 0.0, high: 100.0, next: "0" }]) { p => p.put("b", "x") }
+    p.hears("b", "n")
+    assert p.wrong == "" && p.body.contains("<u class=m1-n-new></u></div></div></div></div></div></div><b>x</b></div></div>")
+    assert p.css.contains("@property --n-heard{syntax:\"<number>\";inherits:false;initial-value:1}") && p.css.contains("b{animation:hear-n linear both;animation-timeline:--n-new-box}")
+}
