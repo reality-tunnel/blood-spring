@@ -7,19 +7,19 @@
 namespace future
 
 // The words. Each has to fit the place it has in both drawings.
-const ABOVE: str = "∞ contributions in this reality"
-const LESS: str = "less real"
-const MORE: str = "more real"
-const TITLE: str = "Merge your reality into mine"
+const ABOVE: str = "Contributions in the last year"
+const LESS: str = "Less"
+const MORE: str = "More"
+const TITLE: str = "Merge external reality"
 const NUMBER: str = "#∞"
-const FROM: str = "your-reality"
+const FROM: str = "visitor:main"
 const WAITING: str = "Some checks haven't completed yet"
 const PASSED: str = "All checks have passed"
 const COUNT: str = "3 successful checks"
 /// `@` is where Workday's sign stands.
-const CHECKS: [(str, str); 3] = [("day", "MCP Interfaces at @Workday"), ("night", "A GPT in pure CSS"), ("else", "TODO")]
-const BUTTON: str = "Merge realities"
-const SIGNAL: str = "or send a signal:"
+const CHECKS: [(str, str); 3] = [("production", "MCP Interfaces at @Workday"), ("build", "GPT in pure CSS, written in Blood"), ("region", "Bay Area, CA")]
+const BUTTON: str = "Merge pull request"
+const SIGNAL: str = "or view"
 const HANDLE: str = "@vibdev on X"
 
 /// Seconds for one round, when the eye opens and when it closes, and how much later each cell is for
@@ -223,7 +223,7 @@ fn Plan.top_slice(p: Plan, still: bool) -> str {
         rows.push("<path d=\"M${page.tenth(p.text)} ${page.tenth(y - p.row / 2.0 - 8.0)}H${page.tenth(p.wide - (if p.phone { 16.0 } else { 32.0 }))}\" stroke=\"#30363d\"/>")
         rows.push("<path d=\"M${page.tenth(p.rail)} ${page.tenth(middle)}H${page.tenth(p.mark - 11.0)}\" stroke=\"#6e40c9\" stroke-width=\"2\"/>")
         marks.push("<g transform=\"translate(${page.tenth(p.mark)} ${page.tenth(middle)})\"><circle r=\"9.500\" fill=\"#0d1117\" stroke=\"#d29922\" stroke-width=\"2.500\"/><circle r=\"3.500\" fill=\"#d29922\"/><g class=\"ring\" style=\"animation-delay:${seconds(when)}\"><circle r=\"11\" fill=\"#3fb950\"/><path d=\"M-5 0l3.500 3.700L5.500-4\" fill=\"none\" stroke=\"#0d1117\" stroke-width=\"2.500\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></g>")
-        if p.phone { rows.push("<text class=\"mono\" style=\"font-size:15px\" x=\"102\" y=\"${page.tenth(y - 14.0)}\">$name</text>${typed(text, 102.0, y + 10.0, 20.0, when + 0.1)}") }
+        if p.phone { rows.push("<text class=\"mono\" style=\"font-size:15px\" x=\"102\" y=\"${page.tenth(y - 14.0)}\">$name</text>${typed(text, 102.0, y + 10.0, 18.5, when + 0.1)}") }
         else { rows.push("<text class=\"mono\" style=\"font-size:16px\" x=\"142\" y=\"${page.tenth(y)}\">$name</text>${typed(text, 290.0, y, 21.0, when + 0.1)}") }
         done = std.f64.max(done, when + 0.1 + text.len().to_f64() * 0.026)
     }
@@ -232,9 +232,9 @@ fn Plan.top_slice(p: Plan, still: bool) -> str {
     moves.push("@keyframes pulse{0%,${percent(SENDS - 0.15)}{visibility:hidden;stroke-dashoffset:0}${percent(SENDS)}{visibility:visible;stroke-dashoffset:0}${percent(ARRIVES)}{visibility:visible;stroke-dashoffset:-${page.tenth(long)}}${percent(ARRIVES + 0.05)},to{visibility:hidden;stroke-dashoffset:-${page.tenth(long)}}}.pulse{animation:pulse ${ROUND}s linear infinite}")
     let title = if p.phone { "27" } else { "33" }
     let words = if p.phone {
-        "<text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"214\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan></text><text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"243\">into</text>${label("reality-tunnel", 96.0, 224.0, 138.0, 15.0)}<text class=\"small\" style=\"font-size:17px\" x=\"243\" y=\"243\">from</text>${label(FROM, 290.0, 224.0, 124.0, 15.0)}"
+        "<text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"214\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 commit</tspan></text><text class=\"small\" style=\"font-size:17px\" x=\"56\" y=\"243\">into</text>${label("reality-tunnel", 96.0, 224.0, 138.0, 15.0)}<text class=\"small\" style=\"font-size:17px\" x=\"243\" y=\"243\">from</text>${label(FROM, 290.0, 224.0, 124.0, 15.0)}"
     } else {
-        "<text class=\"small\" style=\"font-size:18px\" x=\"88\" y=\"300\" textLength=\"288\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 visitor</tspan> into</text>${label("reality-tunnel", 386.0, 280.0, 148.0, 16.0)}<text class=\"small\" style=\"font-size:18px\" x=\"545\" y=\"300\">from</text>${label(FROM, 595.0, 280.0, 130.0, 16.0)}"
+        "<text class=\"small\" style=\"font-size:18px\" x=\"88\" y=\"300\" textLength=\"288\"><tspan class=\"b\" fill=\"#e6edf3\">vibdev</tspan> wants to merge <tspan class=\"b\" fill=\"#e6edf3\">1 commit</tspan> into</text>${label("reality-tunnel", 386.0, 280.0, 148.0, 16.0)}<text class=\"small\" style=\"font-size:18px\" x=\"545\" y=\"300\">from</text>${label(FROM, 595.0, 280.0, 130.0, 16.0)}"
     }
     let size = "15"
     let head = p.box + 36.0
@@ -261,15 +261,15 @@ fn Plan.legend(p: Plan) -> str {
     if p.phone { return "" }
     let end = p.left + (p.cols - 1).to_f64() * p.pitch + 6.0
     let y = p.top - p.pitch * 1.75
-    let out = "<text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$MORE</text><text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end - 152.0)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$LESS</text>"
-    for i in 0u64..4 { out.push("<rect x=\"${page.tenth(end - 144.0 + i.to_f64() * 15.6)}\" y=\"${page.tenth(y - 11.0)}\" width=\"12\" height=\"12\" fill=\"${TONES[[2u64, 3, 5, 7][i]]}\"/>") }
+    let out = "<text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$MORE</text><text class=\"small\" style=\"font-size:15px\" x=\"${page.tenth(end - 112.0)}\" y=\"${page.tenth(y)}\" text-anchor=\"end\">$LESS</text>"
+    for i in 0u64..4 { out.push("<rect x=\"${page.tenth(end - 105.0 + i.to_f64() * 15.6)}\" y=\"${page.tenth(y - 11.0)}\" width=\"12\" height=\"12\" fill=\"${TONES[[2u64, 3, 5, 7][i]]}\"/>") }
     out
 }
 
 /// The buttons below it. Each is a link of its own, and looks right on a light page too.
 fn Plan.foot(p: Plan, button: bool, still: bool) -> str {
-    let (wide, high): (f64, f64) = if p.phone { (152.0, 42.0) } else if button { (230.0, 50.0) } else { (330.0, 50.0) }
-    let size = if p.phone { "15.500" } else { "19" }
+    let (wide, high): (f64, f64) = if p.phone { (152.0, 42.0) } else { (230.0, 50.0) }
+    let size = if p.phone { "14.500" } else { "19" }
     let inside = if button { "$BUTTON" } else if p.phone { HANDLE.clone() } else { "$SIGNAL <tspan fill=\"#79c0ff\">$HANDLE</tspan>" }
     let moves = if still || !button { "" } else { "@keyframes go{from{fill:#2b3138}to{fill:#238636}}.go{animation:go .3s ${seconds(ARRIVES + 0.6)} both}$REDUCE" }
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${page.tenth(wide)} ${page.tenth(high)}\" width=\"${page.tenth(wide)}\" height=\"${page.tenth(high)}\" role=\"img\"><title>${if button { BUTTON } else { "$SIGNAL $HANDLE" }}</title><style>$STYLE.go{fill:#238636}$moves</style><rect ${if button { "class=\"go\" stroke=\"#ffffff26\"" } else { "fill=\"#212830\" stroke=\"#3d444d\"" }} x=\".5\" y=\".5\" width=\"${page.tenth(wide - 1.0)}\" height=\"${page.tenth(high - 1.0)}\" rx=\"8\"/><text class=\"b\" style=\"fill:#fff;font-size:${size}px\" x=\"${page.tenth(wide / 2.0)}\" y=\"${page.tenth(high / 2.0 + (if p.phone { 5.5 } else { 6.5 }))}\" text-anchor=\"middle\">$inside</text></svg>\n"
