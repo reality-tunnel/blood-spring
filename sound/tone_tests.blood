@@ -1,0 +1,33 @@
+namespace tone
+
+fn hum(seconds: f64, high: f64) -> Vec<f64> { [0.5 * std.f64.sin(std.f64.TAU * high * i.to_f64() / PER_SECOND) for i in 0..(seconds * PER_SECOND).to_u64()] }
+
+fn heard(x: [f64]) -> f64 {
+    let yin = audio.YinDetector.new(32000, 180.0, 1300.0, 512)
+    if yin.detect(small(x[x.len() / 2..x.len()])) is .Some(r) { r.hz.to_f64() } else { 0.0 }
+}
+
+test "a file comes back as it was, and others are refused" {
+    let x = hum(0.01, 500.0)
+    let y = read(wav(x)?)?
+    assert y.len() == x.len()
+    for i in 0..x.len() { assert (x[i] - y[i]).abs() < 0.0002 }
+    let why = ""
+    let _: Vec<f64> = read(audio.encode_wav_mono_i16(small(x), 44100)?) catch { audio.Error { detail } => { why = detail; [] } }
+    assert why.contains("44100")
+}
+
+test "a longer call keeps its pitch" {
+    let y = longer(hum(0.5, 600.0), 3.0)
+    assert (y.len().to_f64() / 48000.0 - 1.0).abs() < 0.01
+    assert (heard(y) - 600.0).abs() < 3.0
+}
+
+test "a call is cut out of a humming room" {
+    let room = [0.05 * x for x in hum(1.0, 50.0)]
+    put(mut room, 0.3, hum(0.4, 600.0), 1.0)
+    let y = call(room)
+    assert (y.len().to_f64() / PER_SECOND - 0.4).abs() < 0.03
+    assert y[0].abs() < 0.001 && y[y.len() - 1].abs() < 0.001
+    assert (heard(y) - 600.0).abs() < 3.0
+}
