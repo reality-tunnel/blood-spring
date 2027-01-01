@@ -1,4 +1,4 @@
-/// Welcome: eight letters on a string, and somebody plucks it.
+/// Welcome: eight letters on a string, and somebody plucks it. What is thrown about takes on colour.
 namespace welcome
 
 const LONG: f64 = 6.0
@@ -39,6 +39,13 @@ fn pluck() -> Vec<Vec<f64>> {
     out
 }
 
+/// From white to the colour of its place, as far as it is thrown.
+fn tint(name: str, property: str, place: f64, thrown: [f64]) -> str {
+    let white = color.of("#fff") catch { color.Unknown { .. } => return "" }
+    let own = color.of("oklch(0.9 0.17 ${page.tenth(95.0 + place * 100.0)})") catch { color.Unknown { .. } => return "" }
+    page.shades(name, property, [white.to(own, v) for v in art.glowing(thrown, 50.0)], 0.02)
+}
+
 fn draw() -> str {
     let u = pluck()
     let css = ""
@@ -46,7 +53,8 @@ fn draw() -> str {
     let gap = WIDE / PIECES.to_f64()
     for i in 0..PIECES {
         let way: Vec<art.At> = [art.At { x: 0.0, y: (at[i] + at[i + 1]) / 2.0, turn: std.f64.atan2(at[i + 1] - at[i], gap) * 180.0 / std.f64.PI + 0.0001 } for at in u]
-        css.push("${art.frames("s$i", way, 0.7, gap / 2.0)}.s$i{animation:s$i 6s linear infinite}\n")
+        css.push("${art.frames("s$i", way, 0.7, gap / 2.0)}.s$i{animation:s$i 6s linear infinite,t$i 6s linear infinite}\n")
+        css.push(tint("t$i", "stroke", (i.to_f64() + 0.5) / PIECES.to_f64(), [(at[i] + at[i + 1]).abs() / 2.0 for at in u]))
         string.push("<g transform=\"translate(${page.tenth(FROM + (i.to_f64() + 0.5) * gap)} 112)\"><path class=\"s$i\" d=\"M${page.tenth(-gap / 2.0 - 0.6)} 0H${page.tenth(gap / 2.0 + 0.6)}\"/></g>")
     }
     let word = ""
@@ -56,7 +64,8 @@ fn draw() -> str {
         let i = knot.floor().to_u64()
         let part = knot - knot.floor()
         let way: Vec<art.At> = [art.At { x: 0.0, y: at[i] * (1.0 - part) + at[i + 1] * part, turn: std.f64.atan2(at[i + 2] - at[i - 1], 3.0 * gap) * 180.0 / std.f64.PI * 1.3 + 0.0001 } for at in u]
-        css.push("${art.frames("w$k", way, 0.7, 45.0)}.w$k{animation:w$k 6s linear infinite}\n")
+        css.push("${art.frames("w$k", way, 0.7, 45.0)}.w$k{animation:w$k 6s linear infinite}.w$k text:last-child{animation:v$k 6s linear infinite}\n")
+        css.push(tint("v$k", "fill", x / 1000.0, [at[i].abs() for at in u]))
         let letter = WORD[k..k + 1]
         word.push("<g transform=\"translate(${page.tenth(x)} 104)\"><g class=\"w$k\"><text y=\"5\" class=\"deep\">$letter</text><text>$letter</text></g></g>")
     }
