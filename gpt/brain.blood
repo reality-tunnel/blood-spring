@@ -22,7 +22,8 @@ fn printed(x: f64) -> str {
     "$sign$whole.${digits[1..end]}"
 }
 
-struct Brain { shape: Shape, p: Vec<f64>, end: u64, css: str, names: str }
+/// `reach` is for how many letters it has to think, if that's fewer than it has places for.
+struct Brain { shape: Shape, p: Vec<f64>, end: u64, css: str, names: str, reach: u64 = 0 }
 
 /// A number the browser works out. Without this, CSS would put texts into texts until they burst.
 fn Brain.name(mut b: Brain, name: str, handed_on: bool) {
@@ -55,7 +56,7 @@ fn Brain.rmsnorm(mut b: Brain, from: str, to: str) {
 
 fn Brain.think(mut b: Brain) {
     let m = b.shape.matrices()
-    let places = b.shape.places
+    let places = if b.reach > 0 { b.reach } else { b.shape.places }
     let n = b.shape.width
     let head = n / b.shape.heads
     b.css.push("b{\n")

@@ -6,9 +6,13 @@ const WAVES: u64 = 24
 const EYE: f64 = 1500.0
 const OVER: f64 = 0.45
 
-/// The dreams that are told, by their seed, and what the Blood compiler said about them. The dreams are
+/// The dreams that are told, by their seed, what the Blood compiler said about them, and how long they are. The dreams are
 /// worked out by the style sheet when it is shown. Of 1,000 by chance, 748 compiled.
-const SEEDS: [(u64, bool); 6] = [(2, true), (31, true), (17, false), (25, true), (32, true), (34, true)]
+const SEEDS: [(u64, bool, u64); 6] = [(2, true, 25), (31, true, 25), (17, false, 22), (25, true, 25), (32, true, 31), (34, true, 30)]
+/// When the first is worked out, and how long after it the next. Each takes a moment, so they take turns
+/// while hardly anything moves.
+const THINKS: u64 = 6300
+const NEXT: u64 = 430
 
 pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { show() } }
 
@@ -53,7 +57,7 @@ fn sheet(n: u64) -> Vec<page.Pose> { [page.Pose { x: ((i / 73).to_f64() - 3.5) *
 
 fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
     let end = m.letters.len()
-    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "" }
+    let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "", reach: 32 }
     b.think()
     let n = (m.p.len() + dream.WIDE - 1) / dream.WIDE
     let poses = [dream.belts(n, { y => dream.drop(y) }, 430.0, 1.0), splash(n), sheet(n), dream.belts(n, { y => dream.heart(y) }, 430.0, 0.62)]
@@ -65,8 +69,6 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
     let chain: Vec<Option<u64>> = [if i == 0 { Option<u64>.None } else { .Some(i - 1) } for i in 0..8u64]
     let card_ways: Vec<f64> = Vec.filled(8, 1100.0)
     let deck = page.fly(chain, scene.Feel { selector: "", opens: true, pull: 2025.0, link: 6750.0, drag: 6.75, stiff: 0.00067, paces: [] }, card_ways, 3.0, 0.6)?
-    let ms = f.ms.to_f64() / 1000.0
-    let deal = deck.ms.to_f64() / 1000.0
 
     page.write("blood-spring, a teaser") { p =>
         p.icon(dream.ICON, "icon.png")
@@ -78,18 +80,24 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
         for w in 0..WAVES { p.css(".w$w{--c:${f.curves[w]}}") }
         for k in 0..11u64 { p.css(".strip:nth-child(11n+$k){--tone:${20 + (k * 7) % 17}%}") }
         // The strips: a drop, its splash, the sheet, the heart.
+        // Its clock ends with the last flight: what stands still must not cost anything.
+        let ms = f.ms.to_f64() / 1000.0
+        let over = 9.0 + ms
         let moves = "0%{transform:var(--t0)}"
-        for (k, when) in [(1u64, 1.5f64), (2, 4.6), (3, 9.0)] { moves.push("${at(when)}{transform:var(--t${k - 1})}${at(when + ms)}{transform:var(--t$k)}") }
-        p.css("@keyframes fly{${moves}to{transform:var(--t3)}}.strip{animation:fly 30s var(--c) both}")
+        for (k, when) in [(1u64, 1.5f64), (2, 4.6), (3, 9.0)] { moves.push("${gpt.moment(when, over)}{transform:var(--t${k - 1})}${gpt.moment(when + ms, over)}{transform:var(--t$k)}") }
+        p.css("@keyframes fly{$moves}.strip{animation:fly ${spring.decimal((over * 1000.0).round().to_i64(), 3)}s var(--c) both}")
         p.css("@keyframes fall{0%{transform:translateY(-330px) scale3d(.6,.6,.6);animation-timing-function:cubic-bezier(.4,0,.75,.5)}${at(1.5)}{transform:translateY(150px) scale3d(.5,.5,.5);animation-timing-function:cubic-bezier(.16,1,.3,1)}${at(2.1)},${at(4.6)}{transform:none}${at(6.2)}{transform:scale3d(.88,.88,.88);animation-timing-function:linear}${at(8.9)}{transform:scale3d(.985,.985,.985);animation-timing-function:ease-out}${at(10.2)},to{transform:none}}.fall{animation:fall 30s both}")
         // The heart steps aside for the dreams, makes room for the cards and comes back.
         p.css("@keyframes place{0%,${at(12.6)}{transform:scale3d(1.25,1.25,1.25);opacity:1;animation-timing-function:cubic-bezier(.83,0,.17,1)}${at(13.7)},${at(20.7)}{transform:translate3d(-715px,-20px,0) scale3d(.68,.68,.68);opacity:1;animation-timing-function:ease-in}${at(21.2)},${at(23.8)}{transform:translate3d(-715px,-20px,-600px) scale3d(.6,.6,.6);opacity:0;animation-timing-function:step-end}${at(23.81)}{transform:translate3d(0,-205px,-700px) scale3d(.92,.92,.92);opacity:0;animation-timing-function:cubic-bezier(.16,1,.3,1)}${at(25.0)},to{transform:translate3d(0,-205px,0) scale3d(.92,.92,.92);opacity:1}}.place{animation:place 30s both}")
         p.css("@keyframes turn{0%,${at(4.6)}{transform:rotateX(-14deg) rotateY(-16deg)}${at(6.2)},${at(8.8)}{transform:rotateX(0) rotateY(0)}${at(13.5)}{transform:rotateX(-4deg) rotateY(-30deg)}${at(20.5)}{transform:rotateX(3deg) rotateY(34deg)}${at(23.8)}{transform:rotateX(0) rotateY(-28deg)}to{transform:rotateX(0) rotateY(18deg)}}.room{animation:turn 30s ease-in-out both}")
         p.css(".beat{animation:beat 1.2s 10.2s infinite}")
         for i in 0..8u64 { p.css(".d$i{--c:${deck.curves[i]}}") }
-        p.css("@keyframes deal{0%,${at(21.1)}{transform:var(--a)}${at(21.1 + deal)},to{transform:var(--z)}}.d{animation:deal 30s var(--c) both}")
+        p.css("@keyframes deal{from{transform:var(--a)}to{transform:var(--z)}}.d{animation:deal ${deck.ms}ms 21.1s var(--c) both}")
         p.css("@keyframes hand{0%,${at(20.9)}{opacity:0;transform:translateY(500px)}${at(21.15)}{opacity:1;transform:translateY(0);animation-timing-function:linear}${at(23.5)}{opacity:1;transform:translateY(0);animation-timing-function:ease-in}${at(23.85)},to{opacity:0;transform:translateY(700px)}}.hand{animation:hand 30s cubic-bezier(.16,1,.3,1) both}")
         p.css("@keyframes talk{0%,${at(13.4)}{opacity:0}${at(13.6)},${at(20.7)}{opacity:1}${at(21.0)},to{opacity:0}}.talk{animation:talk 30s both}")
+        // Firefox can't wait like this, and works them out at the start.
+        // Until then they aren't there. Their clocks start when they are, so they are set back by as much.
+        p.css("@supports (transition-behavior:allow-discrete) and (not (-moz-appearance:none)){:root:not(.film) .talk .dream{animation:wait var(--wait) backwards;--ahead:calc(-1*var(--wait))}@keyframes wait{0%,99%{display:none}to{display:block}}}")
 
         p.div(".stage") { p =>
             p.div(".place") { p => p.div(".fall") { p => p.div(".room") { p => p.div(".beat") { p =>
@@ -99,11 +107,11 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
             } } } }
             p.div(".talk") { p =>
                 for k in 0..SEEDS.len() {
-                    p.tag("p.dream[style=--start:${spring.decimal((13900 + k * 950).to_i64(), 3)}s;--seed:${SEEDS[k].0};--go:1;${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }}]") { p =>
+                    p.tag("p.dream[style=--wait:${spring.decimal((THINKS + k * NEXT).to_i64(), 3)}s;--start:${spring.decimal((13900 + k * 950).to_i64(), 3)}s;--seed:${SEEDS[k].0};--go:1;${page.join(m.shape.width, ";") { j => "--n$j:${gpt.printed(m.p[end * m.shape.width + j])}" }}]") { p =>
                         p.put("em", "fn ")
-                        for t in 0..m.shape.places { p.html("<i class=\"p$t\"><b>") }
+                        for t in 0..SEEDS[k].2 + 1 { p.html("<i class=\"p$t\"><b>") }
                         p.put(if SEEDS[k].1 { "u" } else { "u.no" }, if SEEDS[k].1 { "✓" } else { "✗" })
-                        for _ in 0..m.shape.places { p.html("</b></i>") }
+                        for _ in 0..SEEDS[k].2 + 1 { p.html("</b></i>") }
                     }
                 }
             }
@@ -134,19 +142,22 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
 }
 
 const LOOK: str = "
+@property --wide { syntax: '<length>'; inherits: true; initial-value: 1920px }
+@property --high { syntax: '<length>'; inherits: true; initial-value: 1080px }
+:root { --wide: 100vw; --high: 100vh }
 html, body { height: 100%; background: #0d0306; overflow: hidden }
-.stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; perspective: 1500px; overflow: hidden; background: radial-gradient(closest-side, #2a0a11, #0d0306) }
+.stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; /* As large as the window allows: a length through a length, by way of an angle. */ scale: min(tan(atan2(var(--wide), 1920px)), tan(atan2(var(--high), 1080px))); perspective: 1500px; overflow: hidden; background: radial-gradient(closest-side, #2a0a11, #0d0306) }
 .place, .fall, .room, .beat { position: absolute; left: 50%; top: 46%; transform-style: preserve-3d }
 .fall, .room, .beat { left: 0; top: 0 }
 h1, h2, h3, h4 { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font: 400 68px/1.2 ui-serif, Georgia, serif; text-wrap: balance }
 h1 { bottom: 74px }
 .talk { position: absolute; left: 480px; top: 128px }
 .talk .dream { margin: 0 0 30px; font-size: 54px; line-height: 84px; --warm: .6 }
-.talk b::before { animation: key 1ms calc(var(--start) + var(--at) * 17ms) both !important }
-@keyframes key { from { opacity: 0 } to { opacity: 1 } }
-.talk u { margin-left: 30px; font-size: 72px; line-height: 0; vertical-align: -8px; text-decoration: none; color: #8fe0a0; animation: key 1ms calc(var(--start) + .95s) both }
+.talk b::before { animation: key 1ms calc(var(--start) + var(--ahead, 0s) + var(--at) * 17ms) both !important }
+@keyframes key { from { visibility: hidden } to { visibility: visible } }
+.talk u { margin-left: 30px; font-size: 72px; line-height: 0; vertical-align: -8px; text-decoration: none; color: #8fe0a0; animation: key 1ms calc(var(--start) + var(--ahead, 0s) + .95s) both }
 .talk u.no { color: #ff3b30 }
-.talk em { animation: key 1ms calc(var(--start) - .1s) both }
+.talk em { animation: key 1ms calc(var(--start) + var(--ahead, 0s) - .1s) both }
 .hand { position: absolute; left: 885px; top: 330px; perspective: 1500px }
 .deck { position: absolute; width: 150px; height: 210px; transform-style: preserve-3d }
 .card { position: absolute; inset: 0; transform-origin: 75px 400px; transform-style: preserve-3d }
