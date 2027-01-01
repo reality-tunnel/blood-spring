@@ -8,6 +8,7 @@ const MESSY: [str; 7] = ["1.5", "-2", "0.5", "2", "-1", "-0.5", "1"]
 pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("A stack of cards", draw) } }
 
 fn draw(mut p: page.Page) {
+    p.icon(dream.ICON, "icon.png")
     p.css(LOOK)
     p.tag("form") { p =>
         p.swing("open", "Show the hand", "Stack them up")

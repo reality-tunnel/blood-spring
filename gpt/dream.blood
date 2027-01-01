@@ -15,6 +15,9 @@ pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { show() } }
 
 const SITE: str = "https://reality-tunnel.github.io/blood-spring/"
 
+/// A heart, for the tab.
+const ICON: str = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 29C10 23 2 17 2 10a7 7 0 0 1 14-2a7 7 0 0 1 14 2c0 7-8 13-14 19z' fill='#d3121f'/></svg>"
+
 /// What `learn` has written down: the letters, the shape and the numbers in thousandths.
 struct Mind { letters: str, shape: gpt.Shape, p: Vec<f64> }
 
@@ -133,6 +136,7 @@ fn draw(m: Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, sp
     for i in 0..n { for a in poses { for z in poses { ways[i * WAVES / n] = std.f64.max(ways[i * WAVES / n], a[i].way(z[i], 203.0, EYE, OVER)) } } }
     let f = page.fly(leader, scene.Feel { selector: "", opens: true, pull: 9000.0, link: 5000.0, drag: 9.0, stiff: 0.001, paces: [] }, ways, 2.0, OVER)?
     page.write("A GPT dreams in Blood") { p =>
+        p.icon(ICON, "icon.png")
         p.share("This web page runs a GPT. In CSS. Not a drop of JavaScript.", SITE, "${SITE}share.jpg")
         p.css("/* ${m.p.len()} numbers, trained in Blood on the source of Blood. No script: the style sheet thinks. */")
         p.css(LOOK)
