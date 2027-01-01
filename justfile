@@ -38,7 +38,7 @@ check name moments="100":
 # Puts the pages online: https://reality-tunnel.github.io/blood-spring/
 site:
     rm -rf .site && git worktree prune && git worktree add --detach .site
-    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/flow.html ../demo/wave.html ../demo/pong.html ../demo/trailer.html ../assets/share*.jpg ../assets/icon.png . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
+    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/flow.html ../demo/wave.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../assets/share*.jpg ../assets/icon.png . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
     git worktree remove --force .site && git branch -D gh-pages-new
 
 # The pictures for links, one for each page, in assets/. PLAYWRIGHT is the folder of playwright-core.

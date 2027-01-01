@@ -79,7 +79,7 @@ fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Brok
 
     page.write("blood-spring, a teaser") { p =>
         p.icon(dream.ICON, "icon.png")
-        p.share("It looks like a video, but it's a web page with a GPT in its CSS. Not a drop of JavaScript.", "${dream.SITE}trailer.html", "${dream.SITE}share-trailer.jpg")
+        p.share("It looks like a video, but it's a web page with a GPT in its CSS.", "${dream.SITE}trailer.html", "${dream.SITE}share-trailer.jpg")
         p.css(dream.LOOK)
         p.css(LOOK)
         p.fit(".stage", 1920, 1080)

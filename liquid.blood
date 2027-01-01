@@ -1,0 +1,83 @@
+/// A liquid in a tank, seen from the side.
+///
+/// Its surface is a sum of waves that fit between the walls, one with half a wave, one with a whole one
+/// and so on. Each swings by itself like a spring, the short ones quicker, and dies down. So the style
+/// sheet only keeps how high and how fast each of them is, and the surface is their sum.
+///
+/// Needs what a machine needs.
+namespace page
+
+/// `waves` of them, the longest swinging once in `time` seconds. `level` is how many pixels from the top it stands.
+/// `push` is CSS that pushes it to one side, 0 if nothing does.
+///
+/// Every `drips` seconds a drop falls from `drip_from` pixels below the top, somewhere between the shares `left`
+/// and `right` of the width.
+pub struct Liquid {
+    pub waves: u64 = 8, pub time: f64 = 2.4, pub level: f64, pub push: str = "0"
+    pub drips: f64 = 2.6, pub drip_from: f64, pub left: f64 = 0.1, pub right: f64 = 0.9
+}
+
+/// Corners of the surface, and strips to stir it with the mouse.
+const CORNERS: u64 = 44
+const STRIPS: u64 = 24
+/// Pixels a second, each second.
+const GRAVITY: f64 = 1500.0
+
+/// It fills an element that is positioned and has a size. It gets a `back`, a `rim` and a `front` of liquid, and a `fall`, all
+/// with the name before it, for the page to colour. The mouse stirs it.
+pub fn Page.liquid(mut p: Page, name: str, l: Liquid) {
+    let fall = std.f64.sqrt(2.0 * (l.level - l.drip_from) / GRAVITY)
+    let rounds = (l.drips * 10.0).round()
+    let cells: Vec<Cell> = [
+        // Where we are between two drops, where the next one falls, where the last one did, and where the mouse was.
+        Cell { name: "$name-t", low: 0.0, high: rounds + 1.0, next: "mod(var(--$name-t) + 1,${exact(rounds)})" }
+        Cell { name: "$name-x", start: 0.43, low: 0.0, high: 1.0, next: "calc(var(--$name-x)*(1 - var(--$name-hit)) + var(--$name-hit)*mod(var(--$name-x)*7.31 + .377,1))" }
+        Cell { name: "$name-was", low: 0.0, high: 1.0, next: "calc(var(--$name-x)*var(--$name-hit) + var(--$name-was)*(1 - var(--$name-hit)))" }
+        Cell { name: "$name-stirred", start: -1.0, low: -1.0, high: 1.0, next: "var(--$name-stir)" }
+    ]
+    let w1 = 2.0 * std.f64.PI / l.time
+    for k in 1..l.waves + 1 {
+        let n = k.to_f64()
+        // In water as deep as this, twice as short is not quite twice as quick.
+        let w = w1 * std.f64.sqrt(n * std.f64.tanh(n * 0.7) / std.f64.tanh(0.7))
+        let m = spring.Spring { stiffness: w * w, damping: 0.9 + 0.35 * n }.step(0.1)
+        let tilt = if k % 2 == 1 { 1.0 / (n * n) } else { 0.0 }
+        cells.push(Cell { name: "$name-a$k", low: -200.0, high: 200.0, next: "calc(var(--$name-a$k)*${exact(m.a)} + var(--$name-v$k)*${exact(m.b)})" })
+        cells.push(Cell { name: "$name-v$k", low: -2000.0, high: 2000.0, next: "calc(var(--$name-a$k)*${exact(m.c)} + var(--$name-v$k)*${exact(m.d)} + (${l.push})*${exact(tilt)} + var(--$name-hit)*${exact(260.0 / std.f64.sqrt(n))}*cos(var(--$name-at)*${exact(n * std.f64.PI)}rad) + var(--$name-poke)*${exact(150.0 / std.f64.sqrt(n))}*cos(var(--$name-stir)*${exact(n * std.f64.PI)}rad))" })
+    }
+    p.css("@property --$name-stir{syntax:\"<number>\";inherits:true;initial-value:-1}")
+    for i in 0..STRIPS { p.css(".$name-tank:has(.$name-s$i:hover){--$name-stir:${exact((i.to_f64() + 0.5) / STRIPS.to_f64())}}") }
+    p.body.push("<div class=$name-tank>")
+    p.css(".$name-tank{position:absolute;inset:0}")
+    p.machine(".$name", ":root", 0.1, [
+        Step { name: "$name-hit", is: more("var(--$name-t) + 1.5", exact(rounds)) }
+        // The drop falls where its chance says, between left and right.
+        Step { name: "$name-at", is: "${exact(l.left)} + var(--$name-x)*${exact(l.right - l.left)}" }
+        Step { name: "$name-poke", is: "${more("var(--$name-stir)", "-.5")}*${more("max(var(--$name-stir) - var(--$name-stirred),var(--$name-stirred) - var(--$name-stir))", ".01")}" }
+    ], cells) { p =>
+        p.body.push("<div class=$name-water><div class=$name-back></div><div class=$name-fall></div><div class=$name-rim></div><div class=$name-front></div>")
+        for i in 0u64..3 { p.body.push("<div class=\"$name-splash $name-p$i\"></div>") }
+        p.body.push("</div>")
+    }
+    for i in 0..STRIPS { p.body.push("<i class=\"$name-strip $name-s$i\"></i>") }
+    p.body.push("</div>")
+    for i in 0..STRIPS { p.css(".$name-s$i{left:${exact(i.to_f64() * 100.0 / STRIPS.to_f64())}%}") }
+    p.css(".$name-strip{position:absolute;top:${exact(l.level - 90.0)}px;bottom:0;width:${exact(100.0 / STRIPS.to_f64() + 0.05)}%}")
+    // Between two rounds the waves go straight on.
+    p.css("${page.join(l.waves, "") { k => "@property --$name-h${k + 1}{syntax:\"<number>\";inherits:true;initial-value:0}" }}.$name-water{position:absolute;inset:0;${page.join(l.waves, ";") { k => "--$name-h${k + 1}:var(--$name-a${k + 1}-new)" }};transition:${page.join(l.waves, ",") { k => "--$name-h${k + 1} .16s linear" }}}")
+    for (part, up, mirrored) in [("back", 14.0f64, true), ("rim", 4.0, false), ("front", 0.0, false)] {
+        let points = ""
+        for i in 0..CORNERS + 1 {
+            let x = i.to_f64() / CORNERS.to_f64()
+            points.push("${exact(x * 100.0)}% calc(${exact(l.level - up)}px + ${page.join(l.waves, " + ") { k => "var(--$name-h${k + 1})*${exact(std.f64.cos((k + 1).to_f64() * std.f64.PI * x) * (if mirrored { -0.45 } else { 1.0 }))}px" }}),")
+        }
+        p.css(".$name-$part{position:absolute;inset:0;clip-path:polygon(${points}100% 100%,0 100%)}")
+    }
+    // The drop gathers, falls as things fall, and is gone in the liquid. The splash is thrown up where it went in.
+    let wait = rounds * 0.1 - fall - 0.1
+    p.css("@property --$name-s{syntax:\"<number>\";inherits:true;initial-value:0}.$name-fall,.$name-splash{--$name-s:calc(var(--$name-t-new)*.1);transition:--$name-s calc(min(1,var(--$name-t-new))*.1s) linear;position:absolute}")
+    p.css(".$name-fall{left:calc((${exact(l.left)} + var(--$name-x-new)*${exact(l.right - l.left)})*100%);top:${exact(l.drip_from)}px;transform:translate(-50%,calc(pow(max(0,var(--$name-s) - ${exact(wait)}),2)*${exact(GRAVITY / 2.0)}px)) scale(clamp(0,(var(--$name-s) - ${exact(wait - 1.0)}),1));transform-origin:50% 0}")
+    for (i, side, up) in [(0u64, -70.0f64, 330.0f64), (1, 26.0, 430.0), (2, 95.0, 280.0)] {
+        p.css(".$name-p$i{left:calc((${exact(l.left)} + var(--$name-was-new)*${exact(l.right - l.left)})*100%);top:${exact(l.level)}px;transform:translate(calc(var(--$name-s)*${exact(side)}px),calc(var(--$name-s)*${exact(-up)}px + var(--$name-s)*var(--$name-s)*${exact(GRAVITY / 2.0)}px));opacity:${more(exact(2.0 * up / GRAVITY), "var(--$name-s)")}}")
+    }
+}

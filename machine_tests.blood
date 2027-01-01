@@ -35,3 +35,12 @@ test "what can be thrown has its corner in its middle when it starts" {
     assert p.css.contains("@container style(--m1:0){.m1-old{--a-x:200;--a-y:100;--a-vx:0;--a-vy:0;--a-ox:${exact(200.0 + PALM - HAND * GRIP)};--a-oy:${exact(100.0 + PALM - HAND * GRIP)}}}")
     assert p.css.contains(".a-hand:has(.a-grip:active){--a-held:1}")
 }
+
+test "a liquid is level when nothing moves it, and keeps within its walls" {
+    let p = empty()
+    p.liquid("sea", waves: 3, level: 200.0, drip_from: 50.0)
+    assert p.wrong == "" && p.body.starts_with("<div class=sea-tank>") && p.body.ends_with("</div>")
+    // At the left wall every wave is at its highest, and at the right one they take turns.
+    assert p.css.contains("polygon(0% calc(200px + var(--sea-h1)*1px + var(--sea-h2)*1px + var(--sea-h3)*1px),") && p.css.contains("100% calc(200px + var(--sea-h1)*-1px + var(--sea-h2)*1px + var(--sea-h3)*-1px),100% 100%,0 100%)")
+    assert p.css.contains("--sea-a1:0;--sea-v1:0;")
+}

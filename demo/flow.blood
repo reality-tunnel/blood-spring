@@ -7,7 +7,7 @@ pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publi
 
 fn draw(mut p: page.Page) {
     p.icon(dream.ICON, "icon.png")
-    p.share("Cover flow on real springs. Click as quickly as you like. Not a drop of JavaScript.", "${dream.SITE}flow.html", "${dream.SITE}share-flow.jpg")
+    p.share("Cover flow on real springs. Click as quickly as you like.", "${dream.SITE}flow.html", "${dream.SITE}share-flow.jpg")
     p.css(LOOK)
     p.stops("flow", N)
     p.div(".room") { p => for i in 0..N { p.div(".c$i.cover") { p => p.stop(i, "${i + 1}") } } }

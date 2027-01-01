@@ -8,7 +8,7 @@ pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publi
 
 fn draw(mut p: page.Page) {
     p.icon(dream.ICON, "icon.png")
-    p.share("Colour on real springs: send a wave, and send it back on the way. Not a drop of JavaScript.", "${dream.SITE}wave.html", "${dream.SITE}share-wave.jpg")
+    p.share("Colour on real springs: send a wave, and send it back on the way.", "${dream.SITE}wave.html", "${dream.SITE}share-wave.jpg")
     p.css(LOOK)
     p.tag("form") { p => p.swing("go", "Send a wave", "Send it back") }
     p.springs("", "pull: 30000; link: 5000; drag: 6; stiff: 0.001")
