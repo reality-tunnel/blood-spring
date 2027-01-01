@@ -49,14 +49,14 @@ fn draw(mut p: page.Page) {
         p.tag("section.top") { p =>
             p.html("<h1 aria-label=\"blood-spring\">")
             let word = "blood-spring"
-            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9), "calc(100svh - ${n(d.within(395.0, 430.0))}px)", d.within(-95.0, 95.0)) { p => p.put("b", word[i..i + 1]) } }
+            for i in 0..word.len() { on_thread(mut p, "letter", 150.0 + d.next() * 130.0, d.pick(3), (if d.next() < 0.5 { -1.0 } else { 1.0 }) * d.within(0.5, 0.9), "6400px", d.within(700.0, 1500.0) * (if i % 2 == 0 { 1.0 } else { -1.0 })) { p => p.put("b", word[i..i + 1]) } }
             p.html("</h1>")
         }
         p.tag("section.lamps") { p =>
             for i in 0..11u64 {
                 let size = d.within(34.0, 92.0)
                 let long = d.within(90.0, 430.0)
-                on_thread(mut p, "lamp", long, d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 }), "${n(700.0 - long - size * 1.25)}px", d.within(70.0, 110.0) * (if i % 3 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
+                on_thread(mut p, "lamp", long, d.pick(3), d.within(0.6, 1.0) * (if i % 2 == 0 { 1.0 } else { -1.0 }), "6400px", d.within(300.0, 800.0) * (if i % 3 == 0 { 1.0 } else { -1.0 })) { p => p.html("<svg viewBox=\"0 0 40 56\" width=\"${n(size)}\" height=\"${n(size * 1.4)}\" style=\"--tone:${page.mix("#ffc247", "#c0123c", d.next())}\"><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\"/></svg>") }
             }
         }
         p.tag("section.room-holder") { p =>
@@ -83,7 +83,16 @@ fn draw(mut p: page.Page) {
         p.tag("section.pool") { p =>
             p.put("h2", "Not a drop of JavaScript")
             // It drips from the words.
-            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) { p => p.html("<svg class=wreck viewBox=\"0 0 200 160\"><rect width=\"200\" height=\"160\" rx=\"14\" fill=\"#4a1131\" stroke=\"#ff8fbd\" stroke-width=\"3\"/><rect x=\"16\" y=\"16\" width=\"168\" height=\"98\" rx=\"6\" fill=\"#22070d\"/><path d=\"M104 16L92 48 118 62 96 114M118 62L184 44M92 48L16 70\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2\" opacity=\".7\"/><path d=\"M30 60v24M168 78l6 22\" stroke=\"#ff5a36\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M34 0q-8-22 4-34M166 0q10-14 2-30\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2.500\" opacity=\".5\"/></svg>") } }
+            p.div(".tank") { p => p.liquid("blood", level: 400.0, push: "var(--push)*3.4", drip_from: 158.0, left: 0.27, right: 0.73) { p => p.html("<svg class=wreck viewBox=\"0 0 200 160\"><rect width=\"200\" height=\"160\" rx=\"14\" fill=\"#4a1131\" stroke=\"#ff8fbd\" stroke-width=\"3\"/><rect x=\"16\" y=\"16\" width=\"168\" height=\"98\" rx=\"6\" fill=\"#22070d\"/><path d=\"M104 16L92 48 118 62 96 114M118 62L184 44M92 48L16 70\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2\" opacity=\".7\"/><path d=\"M30 60v24M168 78l6 22\" stroke=\"#ff5a36\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M34 0q-8-22 4-34M166 0q10-14 2-30\" fill=\"none\" stroke=\"#f3e9d8\" stroke-width=\"2.500\" opacity=\".5\"/></svg>")
+                // The title ends up in here too, in the order in which it arrives.
+                let word = "blood-spring"
+                let dice = page.Dice { state: 8 }
+                for i in 0..word.len() {
+                    let x = 0.05 + 0.9 * ((i * 5 % 12).to_f64() + dice.within(0.25, 0.75)) / 12.0
+                    let (high, steep) = page.afloat("blood", 8, x, 1060.0)
+                    p.html("<b class=\"swims w$i\">${word[i..i + 1]}</b>")
+                    p.css(".w$i{left:${exact(x * 100.0)}%;top:calc(${n(400.0 - dice.within(52.0, 80.0))}px - $high*1px);rotate:calc($steep*-.57deg + ${n(dice.within(-75.0, 75.0))}deg);animation-delay:${n(7.4 + i.to_f64() * 0.22)}s!important}")
+                } } }
         }
         }
         p.html("<div class=guide><i></i><svg viewBox=\"0 0 40 56\" width=36 height=50><path d=\"M20 0C24 14 38 24 38 37A18 18 0 0 1 2 37C2 24 16 14 20 0Z\" fill=\"#ff3b2b\"/><path d=\"M9 37a11 11 0 0 0 7 10\" fill=\"none\" stroke=\"#ffb3a0\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg></div>")
@@ -111,6 +120,9 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 @property --crash { syntax: '<integer>'; inherits: true; initial-value: 0 } .world { --crash: var(--lost-pong) }
 .again { position: absolute; left: 50%; top: 330px; translate: -50% 0; visibility: hidden; border: 0; border-radius: 6px; padding: 12px 26px; background: #f3e9d8; color: #2a1a17; font: 650 18px/1.5 ui-sans-serif, system-ui, sans-serif; cursor: pointer } .arcade { z-index: 3 } .arcade .beside { position: absolute !important; inset: -160px -50vw !important; z-index: -1 }
 .wreck { position: absolute; left: 63%; width: 210px; margin-left: -105px; overflow: visible; visibility: hidden }
+/* The title and the lamps fall through the whole page, as things fall: twice the time is four times as far. */
+@keyframes rains { to { translate: 0 var(--falls); rotate: var(--lies); visibility: hidden } } .top, .lamps { z-index: 4 } .top, .lamps { pointer-events: none } .pool { z-index: 5 }
+.swims { position: absolute; margin-left: -.25em; font: 400 104px/1 ui-serif, Georgia, serif; color: #f3e9d8; visibility: hidden }
 @keyframes drops { 62% { translate: 0 var(--falls); rotate: calc(var(--lies)*.8); animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 78% { translate: 0 calc(var(--falls) - 26px); rotate: calc(var(--lies)*1.1); animation-timing-function: cubic-bezier(.6, 0, .8, .4) } to { translate: 0 var(--falls); rotate: var(--lies) } }
 @keyframes snaps { from { scale: 1 1; rotate: 0deg } 12% { scale: 1 .34; rotate: 24deg } 35% { scale: 1 .3; rotate: -17deg } 62% { scale: 1 .3; rotate: 9deg } to { scale: 1 .3; rotate: 0deg } }
 @keyframes one-rope { 0% { rotate: 0deg; animation-timing-function: cubic-bezier(.5, 0, .8, .6) } 30% { rotate: -38deg; animation-timing-function: ease-in-out } 52% { rotate: -19deg; animation-timing-function: ease-in-out } 72% { rotate: -31deg; animation-timing-function: ease-in-out } to { rotate: -26deg } }
@@ -118,6 +130,7 @@ h1, h2 { font: 400 84px/1 ui-serif, Georgia, serif; margin: 0 } h2 { font-size: 
 @keyframes splash-down { from { visibility: visible; translate: 60px -700px } 70% { translate: 0 74px; animation-timing-function: cubic-bezier(.2, .6, .4, 1) } 86% { translate: 0 -16px } to { visibility: visible; translate: 0 } }
 @container style(--crash: 1) {
   .hangs:not(.cabinet) > :not(i) { animation: drops 1.25s var(--late) cubic-bezier(.55, 0, .9, .5) both } .hangs > i, .cabinet::before, .cabinet::after { transform-origin: 50% 0; animation: snaps 2.4s var(--late) ease-out both }
+  .hangs:is(.letter, .lamp) > :not(i) { animation: rains 7s var(--late) cubic-bezier(.3333, 0, .6667, .3333) both } .swims { animation: splash-down 1.3s cubic-bezier(.55, 0, .9, .5) both }
   .cabinet::before { animation-delay: 1.9s } .cabinet::after { animation-delay: 4s }
   .screen { transform-origin: calc(100% - 90px) -150px; animation: one-rope 2.1s 1.9s both, no-rope 1.5s 4s cubic-bezier(.55, 0, .9, .5) forwards }
   .again { animation: there 1ms 5.4s both } .wreck { animation: splash-down 1.3s 5.3s cubic-bezier(.55, 0, .9, .5) both }
