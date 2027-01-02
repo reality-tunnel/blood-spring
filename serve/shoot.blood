@@ -3,6 +3,7 @@
 ///     ./makepress still DEMO PAGE OUT.jpg 1280 640     the page as it is after a moment
 ///     ./makepress share DEMO OUT                       the pictures for links to the pages
 ///     ./makepress film DEMO PAGE OUT 60 0 30           so many pictures a second, from one second to another
+///     ./makepress axe DEMO AXE.js CASES                what axe says to the same pieces, see axe.blood
 ///
 /// A film is made picture by picture, and for each the clock of the page is set to its time. So nothing can stutter.
 namespace press
@@ -72,6 +73,8 @@ fn shoots(site: str, args: [str]) -> bool needs { Browser, std.sys.Fs, std.sys.S
     } else if args[0] == "film" && args.len() == 7 {
         Browser.sized(1920, 1080)?
         films("$site/${args[2]}", args[3], n[4], n[5], n[6])?
+    } else if args[0] == "axe" && args.len() == 4 {
+        if differs(site, args[2], args[3])? > 0 { fail Wrong { why: "axe and rules.blood don't agree" } }
     } else { return false }
     true
 }

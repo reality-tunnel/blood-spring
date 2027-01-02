@@ -146,7 +146,7 @@ fn wanted(args: [str]) -> (str, Job) fails { Wrong } {
         if args[3] != "Chrome" && args[3] != "Safari" { fail Wrong { why: "there is no browser `${args[3]}` here" } }
         return (args[1].clone(), Job { chrome: args[3] == "Chrome", safari: args[3] == "Safari", pictures: [a.clone() for a in args] })
     }
-    if args.len() > 2 && (args[0] == "still" || args[0] == "share" || args[0] == "film") { return (args[1].clone(), Job { pictures: [a.clone() for a in args] }) }
+    if args.len() > 2 && (args[0] == "still" || args[0] == "share" || args[0] == "film" || args[0] == "axe") { return (args[1].clone(), Job { pictures: [a.clone() for a in args] }) }
     if args.len() < 2 || args.len() > 4 { fail Wrong { why: "usage: press FOLDER TIMES [Chrome | Safari | both] [the name of a check]" } }
     let times = std.num.parse_u64(args[1]) catch { _ => fail Wrong { why: "`${args[1]}` isn't a number of times" } }
     let where = if args.len() > 2 { args[2].clone() } else { "both" }

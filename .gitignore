@@ -8,3 +8,4 @@ demo/inline.html
 *.new
 /.site/
 flame.html
+/.axe/

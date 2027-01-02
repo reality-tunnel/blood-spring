@@ -1,0 +1,73 @@
+/// Asks the real axe in Chrome about the pieces that oracle.blood has made up, and says where rules.blood thinks otherwise.
+/// axe is JavaScript, so it isn't part of this: `just axe` fetches it.
+namespace press
+
+/// Of a whole page, which a piece isn't, or about what a style sheet makes of it.
+const NOT_OURS: str = "{'color-contrast':{enabled:false},region:{enabled:false},bypass:{enabled:false},'landmark-one-main':{enabled:false},'page-has-heading-one':{enabled:false},'document-title':{enabled:false},'html-has-lang':{enabled:false},'target-size':{enabled:false},'duplicate-id':{enabled:true},'duplicate-id-active':{enabled:true}}"
+
+/// A rule that only one of the two finds broken, how often, and the shortest pieces.
+struct Differs { times: u64, pieces: Vec<str> }
+
+fn notes(mut all: Map<str, Differs>, key: str, piece: str) {
+    let d = all.get(key) ?? Differs { times: 0, pieces: [] }
+    d.times += 1
+    d.pieces.push(piece.clone())
+    d.pieces.sort_by(|a, b| a.len().cmp(b.len()))
+    d.pieces.truncate(4)
+    all.insert(key.clone(), d)
+}
+
+/// `label:2 list:1` as rules and how many elements break them. Of two that are alike axe only counts one, and it has three
+/// rules for two of the same name, by who has it.
+fn counts(text: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for one in text.split_whitespace() {
+        let (rule, n) = (one.split(":")[0].clone(), std.num.parse_u64(one.split(":")[1]) ?? 0)
+        if rule.starts_with("duplicate-id") { rule = "duplicate-id" }
+        if rule == "duplicate-id" || rule == "landmark-unique" || rule == "landmark-no-duplicate-main" { n = 1 }
+        out.insert(rule, n)
+    }
+    out
+}
+
+/// How many differences there are in the rules that we have.
+fn differs(site: str, axe: str, cases: str) -> u64 needs { Browser, std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    let script = std.sys.Fs.read_text(axe) catch { _ => fail Wrong { why: "can't read $axe" } }
+    let text = std.sys.Fs.read_text(cases) catch { _ => fail Wrong { why: "can't read $cases" } }
+    let lines = text.lines()
+    let ours = " ${lines[0]} "
+    Browser.opens("$site/blank.html")?
+    let _ = Browser.ask("(()=>{$script;return 1})()")?
+    let all: Map<str, Differs> = Map.new()
+    let (bad, pieces, agreed) = (0u64, lines.len() - 1, 0u64)
+    let at: u64 = 1
+    while at < lines.len() {
+        let to = std.num.min(at + 100, lines.len())
+        let list = ""
+        for l in lines[at..to] { list.push("${l.split("\t")[0]},") }
+        let said = Browser.ask("(async()=>{const out=[];for(const h of [$list]){document.body.setHTMLUnsafe(h);const r=await axe.run(document,{rules:$NOT_OURS,resultTypes:['violations','incomplete']}),n=l=>l.map(v=>v.id+':'+v.nodes.length).join(' ');out.push(n(r.violations)+'\\t'+n(r.incomplete))}return out.join('\\n')})()")?
+        let answers = said.split("\n")
+        for i in at..to {
+            let sides = lines[i].split("\t")
+            let piece = sides[0].clone()
+            let (mine, parts) = (counts(sides[1]), answers[i - at].split("\t"))
+            let theirs = counts(parts[0])
+            // Where axe wants somebody to look, nobody is wrong.
+            let unsure = counts(parts[1])
+            for (r, n) in theirs.entries() {
+                if !ours.contains(" $r ") { notes(mut all, "not ours    $r", piece); continue }
+                let m = mine.get(r) ?? 0
+                if m == n { agreed += n } else if !unsure.contains(r) || m < n { bad += 1; notes(mut all, "we find ${if m < n { "fewer" } else { "more" }}    $r", piece) }
+            }
+            for (r, _) in mine.entries() { if !theirs.contains(r) && !unsure.contains(r) { bad += 1; notes(mut all, "only we     $r", piece) } }
+        }
+        at = to
+    }
+    let out = ""
+    for (key, d) in all.entries() {
+        out.push("$key: ${d.times}\n")
+        for p in d.pieces { out.push("    $p\n") }
+    }
+    std.sys.Stdio.eprintln("$out$pieces pieces: both find the same fault $agreed times, and differ $bad times")
+    bad
+}
