@@ -7,25 +7,41 @@
 /// - For all others the width spells it: the letter a is 1 unit wide, b is 2, and z is 26. The second letter
 ///   counts 27 times as much, the third 27 * 27 times, and so on. At 16 pixels a unit is a quarter of one, and
 ///   five letters are up to 3,592,227 pixels. A sixth would be wider than a browser can lay out.
+///
+/// After a whole word from the list and a space there can be a second one. All of those pairs are behind what is spelled:
+/// each first word has 3000 pixels of its own, and how far into them it goes is the number of the second.
 namespace wordfont
 
 pub const LETTERS: u64 = 5
 const UNITS: u64 = 64
-/// The glyphs: none, the letters as typed, the letters at each place, whatever ends the word, and gaps.
+/// The glyphs: none, the letters as typed, the letters at each place, a space, whatever else ends the word, the space between
+/// two words, and gaps.
 const TYPED: u64 = 1
 const PLACED: u64 = 27
-const ENDED: u64 = 157
-const GAP: u64 = 158
+const SPACE: u64 = 157
+const ENDED: u64 = 158
+const PAIRED: u64 = 159
+const GAP: u64 = 160
 /// 27 gaps, as long as it isn't spelled out.
-const BIG: u64 = 159
-/// What is on the list comes after these.
-const LISTED: u64 = 160
+const BIG: u64 = 161
+/// The widest that a glyph can well be, in units: five first words. Then no to four words, and runs of the widest.
+const WIDEST: u64 = 162
+const FEW: u64 = 163
+const MANY: u64 = 168
+const MOST: u64 = 80
+/// What is on the list comes after these, and then all of it once more, without a width, for where it isn't the first word.
+const LISTED: u64 = MANY + MOST + 1
 /// The pixels before the first on the list, for some emoji, and before the words that are spelled.
 const BEFORE: u64 = 1000
 const SPELLED: u64 = 5000
 const SPELLED_UNITS: u64 = 20000
 /// 27 * 27 * 27, which stays below the 32,768 pixels that some browsers can count, on any screen.
 const GAP_WIDE: u64 = 19683
+/// Where the pairs begin, and how many pixels each first word has.
+const PAIRS: u64 = 3_600_000
+const EACH: u64 = 3000
+/// Of a first word in a pair, `.pick` is so much wider than its place on the list.
+const FIRSTS: u64 = 10000
 
 fn two(mut b: Vec<u8>, x: u64) { assert x < 65536; sfnt.two(mut b, x.to_i64()) }
 fn words(mut b: Vec<u8>, xs: [u64]) { for x in xs { two(mut b, x) } }
@@ -40,7 +56,9 @@ struct Start { letter: u64, before: u64, deep: u64 }
 pub struct List { words: Vec<str>, starts: Vec<Start>, runs: Vec<Run> }
 pub struct Run { word: u64, at: u64, from: u64, to: u64 }
 
+/// The letters of a word on the list, and the signs of two with a space.
 pub const LONGEST: u64 = 12
+pub const SIGNS: u64 = 2 * LONGEST + 1
 
 /// The list for these words, the most likely first: a beginning offers the first word that has it. If a shorter
 /// one is on the way there, it offers that: "sau" is "saucer", and only then "saucers".
@@ -70,13 +88,17 @@ pub fn List.of(words: [str]) -> List {
 }
 
 /// The units from a number on the list to the next are four, a pixel, and all of them fit before the others.
-fn List.fits(l: List) -> bool { BEFORE + l.starts.len() < SPELLED - 1 }
+fn List.fits(l: List) -> bool { BEFORE + l.starts.len() < EACH - 1 && l.words.len() <= 10 * MOST && PAIRS + l.words.len() * EACH + 10 < LINE }
 
-fn List.wide(l: List, glyph: u64) -> u64 { if glyph >= LISTED { 4 * (BEFORE + glyph - LISTED + 1) } else { wide(glyph) } }
+fn List.again(l: List) -> u64 { LISTED + l.starts.len() }
+
+fn List.wide(l: List, glyph: u64) -> u64 { if glyph >= l.again() { 0 } else if glyph >= LISTED { 4 * (BEFORE + glyph - LISTED + 1) } else { wide(glyph) } }
 
 fn wide(glyph: u64) -> u64 {
     if glyph == GAP { return GAP_WIDE }
-    if glyph < PLACED || glyph >= ENDED { return 0 }
+    if glyph == WIDEST { return 20 * EACH }
+    if glyph >= FEW && glyph < MANY { return (glyph - FEW) * 4 * EACH }
+    if glyph < PLACED || glyph >= SPACE { return 0 }
     let letter = (glyph - PLACED) % 26 + 1
     match (glyph - PLACED) / 26 { 0 => SPELLED_UNITS + letter, 1 => letter * 27, 2 => letter * 729, _ => 0 }
 }
@@ -138,6 +160,18 @@ fn becoming(from: [u64], into: [Vec<u64>]) -> Vec<u8> {
     b
 }
 
+/// Each glyph from `from` to before `to` becomes the same others.
+fn all_to(from: u64, to: u64, into: [u64]) -> Vec<u8> {
+    let b: Vec<u8> = []
+    let at = 6 + 2 * (to - from)
+    words(mut b, [1, at + 2 + 2 * into.len(), to - from])
+    for _ in from..to { two(mut b, at) }
+    two(mut b, into.len())
+    words(mut b, into)
+    for x in coverage(from, to - 1) { b.push(x) }
+    b
+}
+
 /// The first letter becomes the glyph for this beginning, and that and the next letter become the next, as far as
 /// the list goes. If letters are left then, the word isn't on it, and it is taken apart again from the end.
 fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) fails { page.Broken } {
@@ -174,6 +208,14 @@ fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) fails { page.Br
         used.push(first + out.len())
         out.push(sfnt.lookup(4, [b])?)
     }
+    // All words were put together at once. Those behind a space aren't the first, and a space behind a first one that is
+    // whole makes a pair.
+    used.push(first + out.len())
+    out.push(sfnt.lookup(6, [within(coverage(SPACE, SPACE), l.all(), [], .Some(first + out.len() + 1))])?)
+    out.push(sfnt.lookup(1, [moved(l.all(), l.starts.len())])?)
+    used.push(first + out.len())
+    out.push(sfnt.lookup(6, [within(coverage_of(l.whole()), coverage(SPACE, SPACE), [], .Some(first + out.len() + 1))])?)
+    out.push(sfnt.lookup(1, [moved(coverage(SPACE, SPACE), PAIRED - SPACE)])?)
     for d in 0..LONGEST {
         let here = deep[LONGEST - 1 - d].clone()
         if here.is_empty() { continue }
@@ -184,6 +226,16 @@ fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) fails { page.Br
     }
     (out, used)
 }
+
+/// What the first of two words becomes.
+fn far_out(w: u64) -> Vec<u64> { let third = MANY + PAIRS / (5 * EACH) / 3; let q = w / 5; [third, third, third, MANY + q / 2, MANY + q - q / 2, FEW + w % 5] }
+
+/// The glyphs of the whole words, in the order of the words.
+fn List.whole(l: List) -> Vec<u64> { [LISTED + r.at + r.to - r.from - 1 for r in l.runs] }
+fn List.all(l: List) -> Vec<u8> { coverage(LISTED, l.again() - 1) }
+
+/// Each of these glyphs becomes the one so many further on, or back, as numbers wrap around.
+fn moved(these: Vec<u8>, by: u64) -> Vec<u8> { let b: Vec<u8> = []; words(mut b, [1, 6, by]); for x in these { b.push(x) }; b }
 
 fn List.has_more(l: List, i: u64) -> bool {
     for s in l.starts { if s.before == i + 1 { return true } }
@@ -196,7 +248,8 @@ fn List.substitutions(l: List) -> Vec<u8> fails { page.Broken } {
     let (lookups, used) = l.lookups(0)?
     let n = lookups.len()
     let chain: Vec<Vec<u8>> = [after(placed(k - 1, 0), placed(k - 1, 25), n + k + 1) for k in 1..LETTERS]
-    chain.push(after(placed(LETTERS - 1, 0), ENDED, n + LETTERS + 1))
+    chain.push(after(placed(LETTERS - 1, 0), PAIRED, n + LETTERS + 1))
+    chain.push(after(l.again(), l.again() + l.starts.len() - 1, n + LETTERS + 1))
     chain.push(after(0, 0, n + 1))
     for k in [0u64, LETTERS + 2, LETTERS + 3] { used.push(n + k) }
     lookups.push(sfnt.lookup(6, chain)?)
@@ -215,6 +268,23 @@ fn List.substitutions(l: List) -> Vec<u8> fails { page.Broken } {
     let far: Vec<Vec<u64>> = [[if i < 26 { GAP } else { BIG } for _ in 0..i % 26 + 1] for i in 0..52u64]
     lookups.push(sfnt.lookup(2, [spread(placed(3, 0), far)])?)
     lookups.push(sfnt.lookup(2, [spread(BIG, [[GAP for _ in 0..27u64]])])?)
+    // A pair: the first word becomes its share and brings all to the end, and the second one gets its width back. The space
+    // itself has no width, as Safari leaves that out. Safari also measures word by word, so nothing may depend on the word
+    // before: there two words are the sum of both. Behind a word that isn't whole no second one can be told, so then the
+    // text is wider than the line, and the page keeps what was.
+    used.push(lookups.len())
+    lookups.push(sfnt.lookup(6, [within([], coverage_of(l.whole()), coverage(PAIRED, PAIRED), .Some(lookups.len() + 1))])?)
+    lookups.push(sfnt.lookup(2, [becoming(l.whole(), [far_out(w) for w in 0..l.words.len()])])?)
+    for (from, to) in [(placed(0, 0), placed(LETTERS, 0)), (GAP, GAP + 1), (LISTED, l.again())] {
+        used.push(lookups.len())
+        lookups.push(sfnt.lookup(6, [within([], coverage(from, to - 1), coverage(SPACE, SPACE), .Some(lookups.len() + 1))])?)
+        lookups.push(sfnt.lookup(2, [all_to(from, to, [MANY + MOST for _ in 0..5u64])])?)
+    }
+    used.push(lookups.len())
+    lookups.push(sfnt.lookup(6, [within(coverage(PAIRED, PAIRED), coverage(l.again(), l.again() + l.starts.len() - 1), [], .Some(lookups.len() + 1))])?)
+    lookups.push(sfnt.lookup(1, [moved(coverage(l.again(), l.again() + l.starts.len() - 1), 65536 - l.starts.len())])?)
+    used.push(lookups.len())
+    lookups.push(sfnt.lookup(2, [spread(MANY + 1, [[WIDEST for _ in 0..k + 1] for k in 0..MOST])])?)
     // `ccmp`, which is always on.
     sfnt.exchanges(0x63636D70, used, lookups)?
 }
@@ -228,8 +298,9 @@ fn signs() -> Vec<u8> {
     let ranges: Vec<(u64, u64, u64)> = []
     for c in 32..127u64 {
         if c == 65 { ranges.push((65, 90, TYPED)) } else if c == 97 { ranges.push((97, 122, TYPED)) }
-        else if !(c > 65 && c <= 90) && !(c > 97 && c <= 122) { ranges.push((c, c, ENDED)) }
+        else if !(c > 65 && c <= 90) && !(c > 97 && c <= 122) { ranges.push((c, c, if c == 32 { SPACE } else { ENDED })) }
     }
+    ranges.push((160, 160, SPACE))
     ranges.push((65535, 65535, 0))
     let n = ranges.len()
     let power: u64 = 1
@@ -246,11 +317,11 @@ fn signs() -> Vec<u8> {
 
 /// The whole font, as the bytes of a TrueType file.
 pub fn List.font(l: List) -> Vec<u8> fails { page.Broken } {
-    let count = LISTED + l.starts.len()
+    let count = l.again() + l.starts.len()
     let head: Vec<u8> = []
     words(mut head, [1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 3, UNITS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 8, 2, 0, 0])
     let hhea: Vec<u8> = []
-    words(mut hhea, [1, 0, 56, 65536 - 16, 0, SPELLED_UNITS + 26, 0, 65535, 1, 1, 0, 0, 0, 0, 0, 0, 0, count])
+    words(mut hhea, [1, 0, 56, 65536 - 16, 0, 20 * EACH, 0, 65535, 1, 1, 0, 0, 0, 0, 0, 0, 0, count])
     let maxp: Vec<u8> = []
     words(mut maxp, [1, 0, count, 3, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
     let os2: Vec<u8> = []
@@ -277,15 +348,17 @@ pub fn List.font(l: List) -> Vec<u8> fails { page.Broken } {
 }
 
 /// How wide the line is that the text stands in. What the text leaves of it is what gets measured.
-const LINE: u64 = 3_600_000
+const LINE: u64 = 5_400_000
+/// So much of the line is left beside a text that is too wide for it, or what stands there would be pushed away.
+const EDGE: u64 = 8
 
 /// The rules with which a style sheet reads what is typed. The page needs these elements, in an element that
 /// has a place of its own and says how wide it is, as `--full`:
 ///
-///     .unit > .row > (.typed > the text) + (.rest > .big > .left > .mind > .pick > .in > (.ghost > .accept) + .done > .end)
+///     .unit > .row > (.typed > the text) + (.rest > .big > .left > .mind > .kept > .pick > .in > .then > .all > (.ghost > .accept) + .done > .one > .two > .end)
 ///
-/// All in `.in` know the letters as `--key0` to `--key11`, from 1 for a to 26 for z and 0 for none. Of a word on the
-/// list they know all of them as soon as it begins. `--so-far` is how many count: those that are typed, or all
+/// All in `.all` know the signs as `--key0` to `--key24`, from 1 for a to 26 for z, 27 for the space between two words, and 0
+/// for none. Of a word on the list they know all of them as soon as it begins. `--so-far` is how many count: those that are typed, or all
 /// once the focus has been on `.accept`, until the text has it again. `--whole` is 1 if none is missing,
 /// `--missing` how many are, and `--plain` the units of a text that is no word, like an emoji.
 ///
@@ -300,39 +373,54 @@ pub fn List.rules(l: List) -> str fails { page.Broken } {
     for name in ["full", "wide"] { out.push("@property --$name{syntax:\"<length>\";inherits:true;initial-value:0px}\n") }
     // What is only used where it is measured stays there. If it were handed on, all below would be worked out again.
     for name in ["thousand", "hi", "lo"] { out.push("@property --$name{syntax:\"<length>\";inherits:false;initial-value:0px}\n") }
-    let numbers = ["L", "H", "far", "plain", "number", "base", "long", "so-far", "whole", "missing", "taken"]
+    let numbers = ["L", "H", "over", "lost", "kept-L", "kept-H", "far", "pair", "into", "first", "second", "plain", "number", "base", "one", "one-now", "one-so-far", "two-base", "two", "two-now", "two-so-far", "long", "so-far", "whole", "missing", "taken"]
     for name in numbers { out.push("@property --$name{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
     out.push("@property --accepted{syntax:\"<number>\";inherits:false;initial-value:0}\n")
     for k in 0..LETTERS { out.push("@property --letter$k{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
-    for k in 0..LONGEST { out.push("@property --key$k{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
+    for k in 0..LONGEST { for which in ["one-key", "two-key"] { out.push("@property --$which$k{syntax:\"<number>\";inherits:true;initial-value:0}\n") } }
+    for k in 0..SIGNS { out.push("@property --key$k{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
     out.push("@property --zoomed{syntax:\"<number>\";inherits:true;initial-value:1}\n")
     // WebKit measures a zoomed box in pixels that aren't zoomed. Something that should be 1000 wide tells. It has
     // to be a length first: Safari 26 takes the degrees for radians in `tan(atan2(100cqw,1000px))`.
     out.push(".unit{position:absolute;top:0;left:0;width:1000px;height:0;container-type:inline-size}\n")
     out.push(".row{--thousand:100cqw;--zoomed:tan(atan2(var(--thousand),1000px));--wide:calc(var(--full)/var(--zoomed));position:absolute;top:0;left:0;width:${LINE}px;height:0}\n")
-    out.push(".typed{position:relative;float:left;white-space:pre;font:16px/1.5 wordfont,sans-serif;text-rendering:geometricPrecision;-webkit-text-size-adjust:none;text-size-adjust:none}\n")
+    out.push(".typed{position:relative;float:left;white-space:pre;font:16px/1.5 wordfont,sans-serif;text-rendering:geometricPrecision;-webkit-text-size-adjust:none;text-size-adjust:none;max-width:${LINE - EDGE}px}\n")
     // The page may have rules for what is between the tags, and none of them may change the width.
     out.push("::slotted(*){${TRUE_WIDTH}}\n")
     // The right end of the line stays where it is whatever is typed, so that's where `.mind` holds on. Ten
     // pixels less than there are, as `--hi` has lost its last digits: then there's always something left.
-    out.push(".rest{display:flow-root;container-type:inline-size;height:0}.big{--hi:100cqw;--stir:mod(round(calc(tan(atan2(var(--hi),1px))*4)),991);--H:round(down,calc((tan(atan2(var(--hi),1px))/var(--zoomed) - 10)/1000))}.left{position:relative;container-type:inline-size;height:0;margin-left:calc(var(--H)*1000px)}\n")
-    // Half a unit more, so that a division that should be whole doesn't end just below.
-    let units = "(${LINE * 4}.5 - var(--H)*4000 - var(--L)*4)"
-    out.push(".mind{position:absolute;top:0;right:calc(${LINE}px - var(--wide));width:var(--wide);--lo:100cqw;--L:calc(round(tan(atan2(var(--lo),1px))/var(--zoomed)*4)/4);--far:clamp(0,calc($units - ${SPELLED_UNITS - 1}),1);--plain:calc(clamp(0,calc(${4 * BEFORE} - $units),1)*$units);--number:calc((1 - var(--far))*max(0,$units/4 - $BEFORE));")
+    out.push(".rest{display:flow-root;container-type:inline-size;height:0}.big{--hi:100cqw;--stir:mod(round(calc(tan(atan2(var(--hi),1px))*4)),991);--H:round(down,calc((tan(atan2(var(--hi),1px))/var(--zoomed) - 10)/1000));--over:clamp(0,calc(1000 - tan(atan2(var(--hi),1px))),1)}.left{position:relative;container-type:inline-size;height:0;margin-left:calc(var(--H)*1000px)}\n")
+    // The numbers of a pair are counted from the end of the line, in thousands first, as no browser has more than seven digits
+    // for them. Half a unit more, so that a division that should be whole doesn't end just below.
+    let units = "(${LINE * 4}.5 - var(--kept-H)*4000 - var(--kept-L)*4)"
+    out.push(".mind{position:absolute;top:0;right:calc(${LINE}px - var(--wide));width:var(--wide);--lo:100cqw;--L:calc(round(tan(atan2(var(--lo),1px))/var(--zoomed)*4)/4);--lost:max(var(--over),calc(clamp(0,calc(${into("", "0")} + 1),1)*max(clamp(0,calc((var(--L) - round(down,var(--L)))*4),1),${nowhere()} )))}\n")
+    // A change that waits for eleven days keeps what was. What was typed is lost where it can't be told what it is.
+    out.push(".kept{--kept-L:var(--L);--kept-H:var(--H);transition:--kept-L 0s,--kept-H 0s}@container style(--lost:1){.kept{transition-delay:1000000s}}\n")
+    out.push(".pick{--into:calc(${into("kept-", "0")});--pair:clamp(0,calc(var(--into) + 1),1);--far:calc(clamp(0,calc($units - ${SPELLED_UNITS - 1}),1)*(1 - var(--pair)));--first:max(0,round(down,calc((var(--into) + .5)/$EACH)));--second:calc(var(--pair)*max(0,round(calc(${into("kept-", "var(--first)")})) - $BEFORE));--plain:calc(clamp(0,calc(${4 * BEFORE} - $units),1)*$units);--number:calc((1 - var(--far))*(1 - var(--pair))*max(0,$units/4 - $BEFORE) + var(--pair)*($FIRSTS + var(--first)));")
     let power: u64 = 1
     for k in 0..LETTERS { out.push("--letter$k:calc(var(--far)*mod(round(down,calc(($units - $SPELLED_UNITS)/$power)),27));"); power *= 27 }
     // The number on the list, as a width that rules can ask for.
-    out.push("}.pick{position:absolute;top:0;left:0;height:0;container:pick/inline-size;width:calc(var(--number)*1px)}\n")
-    // What isn't on it has all its letters.
-    out.push(".in{--base:-99;--long:0;${page.join(LONGEST, ";") { k => if k < LETTERS { "--key$k:var(--letter$k)" } else { "--key$k:0" } }};--now:round(calc(var(--number) - var(--base)));--so-far:max(var(--now),calc(var(--taken)*99));--whole:clamp(0,calc(var(--so-far) - var(--long) + 1),1);--missing:max(0,calc(var(--long) - var(--so-far)))}\n")
-    for r in l.runs {
-        let w = l.words[r.word]
-        out.push("@container pick (width>${r.at - 1}.5px) and (width<${r.at + r.to - r.from}.5px){.in{--base:${r.at.to_i64() - r.from.to_i64()};--long:${w.len()};--name:\"$w\";${page.join(w.len(), ";") { k => "--key$k:${(w.byte(k) - 'a').to_u64() + 1}" }}}}\n")
+    out.push("position:absolute;top:0;left:0;height:0;container:pick/inline-size;width:calc(var(--number)*1px)}\n")
+    // What isn't on it has all its letters. The first word of a pair is whole, and its number is beyond all of them.
+    out.push(".in{--base:-99;--one:0;${page.join(LONGEST, ";") { k => if k < LETTERS { "--one-key$k:var(--letter$k)" } else { "--one-key$k:0" } }};--one-now:round(calc(var(--number) - var(--base)));--one-so-far:max(var(--one-now),calc(var(--taken)*99))}\n")
+    out.push(".then{container:then/inline-size;height:0;width:calc(var(--second)*1px)}\n")
+    // Both together. At `one` is the space, and behind it the letters of the second.
+    out.push(".all{--two-base:-99;--two:0;--two-now:min(var(--two),round(calc(var(--second) - var(--two-base))));--two-so-far:min(var(--two),max(var(--two-now),calc(var(--taken)*99)));--now:calc((1 - var(--pair))*var(--one-now) + var(--pair)*(var(--one) + 1 + var(--two-now)));--long:calc(var(--one) + var(--pair)*(1 + var(--two)));--so-far:calc((1 - var(--pair))*var(--one-so-far) + var(--pair)*(var(--one) + 1 + var(--two-so-far)));--whole:clamp(0,calc(var(--so-far) - var(--long) + 1),1);--missing:max(0,calc(var(--long) - var(--so-far)));${page.join(SIGNS, ";") { k => key(k) }}}\n")
+    for w in 0..l.runs.len() {
+        let r = l.runs[w]
+        let number = "(width>${r.at - 1}.5px) and (width<${r.at + r.to - r.from}.5px)"
+        let base = r.at.to_i64() - r.from.to_i64()
+        let word = l.words[r.word]
+        out.push("@container pick ($number) or ((width>${FIRSTS + r.word - 1}.5px) and (width<${FIRSTS + r.word}.5px)){.in{--base:$base;--one:${word.len()};${keys(word, "one-key")}}}@container then $number{.all{--two-base:$base;--two:${word.len()};${keys(word, "two-key")}}}\n")
     }
     // Only where something is missing there is something to accept.
     out.push(".ghost{container:ghost/inline-size;height:0;width:calc(max(0,var(--long) - var(--now))*1px)}.accept{position:absolute;width:1px;height:1px;visibility:hidden}.accept::before{content:\"\" / \"Finish the word: \" var(--name)}@container ghost (width>.5px){.accept{visibility:visible}}\n")
-    // How wide `.done` is says which whole word it is, by its last number, and 5000 that it's something else.
-    out.push(".done{container:done/inline-size;height:0;width:calc(var(--whole)*min(1,var(--long))*(var(--base) + var(--long))*1px + (1 - var(--whole)*min(1,var(--long)))*min(1,var(--key0))*${SPELLED}px)}\n")
+    // How wide `.done` is says which whole word it is, by its last number, and 5000 that it's something else, like two words.
+    let listed = "clamp(0,calc(var(--one-so-far) - var(--one) + 1),1)*min(1,var(--one))"
+    let alone = "$listed*(1 - var(--pair)*min(1,var(--second)))"
+    out.push(".done{container:done/inline-size;height:0;width:calc($alone*(var(--base) + var(--one))*1px + (1 - $alone)*min(1,var(--key0))*${SPELLED}px)}\n")
+    // And each of two by itself.
+    out.push(".one{container:one/inline-size;height:0;width:calc($listed*(var(--base) + var(--one))*1px)}.two{container:two/inline-size;height:0;width:calc(var(--pair)*clamp(0,calc(var(--two-so-far) - var(--two) + 1),1)*min(1,var(--two))*(var(--two-base) + var(--two))*1px)}\n")
     // Whoever thinks long about a word doesn't get each letter at once, or nobody would see what they type until
     // the thinking is done. `.hearing` in `.end` gets it after a pause: a change that waits starts to wait anew
     // with each key, as `--tick` is another one each time and a small part of all. What is in its `.quiet` is told
@@ -340,18 +428,19 @@ pub fn List.rules(l: List) -> str fails { page.Broken } {
     // takes two things. All other numbers end at its door, so that nothing in it changes: that's enough in Safari.
     // And while `--busy` is 1 it's gone, which is what helps in Chrome. Safari 26 sees that one step too late.
     // `--stir` is from the first of the boxes, so that `--busy` is there before the other numbers change.
-    let late: Vec<str> = [for_key(k) for k in 0..LONGEST]
+    let late: Vec<str> = [for_key(k) for k in 0..SIGNS]
     late.push("so-far")
     late.push("whole")
     for name in late { out.push("@property --late-$name{syntax:\"<number>\";inherits:true;initial-value:0}@property --heard-$name{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
     for name in ["stir", "tick", "late-tick", "busy"] { out.push("@property --$name{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
-    out.push(".end{--tick:calc(mod(round(calc(var(--L)*4 + var(--H)*7 + var(--so-far) + var(--stir)*3)),997)/10000)}\n")
+    out.push(".end{--tick:calc(mod(round(calc(var(--kept-L)*4 + var(--kept-H)*7 + var(--so-far) + var(--stir)*3)),997)/10000)}\n")
     out.push(".hearing{${page.join(late.len(), ";") { i => "--late-${late[i]}:calc(var(--${late[i]}) + var(--tick))" }};--late-tick:var(--tick);transition-property:${page.join(late.len(), ",") { i => "--late-${late[i]}" }},--late-tick;transition-duration:0s;transition-delay:.3s}\n")
     out.push(".hearing>*{--busy:min(1,calc(abs(var(--tick) - var(--late-tick))*100000))}\n")
     let inner: Vec<str> = ["stir", "tick", "late-tick", "busy", "accepted", "name", "now"]
     for n in numbers { if !inner.contains(n) { inner.push(n.clone()) } }
     for k in 0..LETTERS { inner.push("letter$k") }
-    for k in 0..LONGEST { inner.push(for_key(k)) }
+    for k in 0..LONGEST { inner.push("one-key$k"); inner.push("two-key$k") }
+    for k in 0..SIGNS { inner.push(for_key(k)) }
     for name in late { inner.push("late-$name") }
     out.push(".quiet>*{${page.join(inner.len(), ";") { i => "--${inner[i]}:initial" }}}\n")
     out.push(".quiet{${page.join(late.len(), ";") { i => "--heard-${late[i]}:round(var(--late-${late[i]}))" }}}@container style(--busy:1){.quiet>*{display:none}}\n")
@@ -364,11 +453,37 @@ pub fn List.rules(l: List) -> str fails { page.Broken } {
 
 fn for_key(k: u64) -> str { "key$k" }
 
-/// The width of `.done` for word `w`, as a condition.
-pub fn List.done(l: List, w: u64) -> str {
+/// How far into the pairs the text goes, or behind the first word, if its place is known.
+fn into(kept: str, first: str) -> str { "(${(LINE - PAIRS) / 1000} - var(--${kept}H) - $first*${EACH / 1000})*1000 - var(--${kept}L)" }
+
+/// 1 if that is where no beginning of a second word can be.
+fn nowhere() -> str {
+    let at = "mod(round(calc(${into("", "0")})),$EACH)"
+    "calc(min(1,$at)*clamp(0,calc($BEFORE + 1 - $at),1))"
+}
+
+/// The letters of a word, and what it is.
+fn keys(word: str, which: str) -> str { "${page.join(word.len(), ";") { k => "--$which$k:${(word.byte(k) - 'a').to_u64() + 1}" }};--name:\"$word\"" }
+
+/// 1 if the first word is so long, and otherwise 0.
+fn ends(at: u64) -> str { "max(0,1 - abs(var(--one) - $at))" }
+
+/// Sign `k` of all: one of the first word, the space, or one of the second.
+fn key(k: u64) -> str {
+    let out = if k < LONGEST { "var(--one-key$k)" } else { "0" }
+    out.push(" + var(--pair)*(${ends(k)}*27")
+    for j in 0..LONGEST { if k >= j + 2 && k - j - 1 <= LONGEST { out.push(" + ${ends(k - j - 1)}*var(--two-key$j)") } }
+    "--key$k:calc($out))"
+}
+
+/// Whether word `w` is there, as a condition: as the only one, or as the `one` or the `two` of a pair. An only one is `one`, too.
+pub fn List.done(l: List, w: u64) -> str { l.is("done", w) }
+pub fn List.one(l: List, w: u64) -> str { l.is("one", w) }
+pub fn List.two(l: List, w: u64) -> str { l.is("two", w) }
+fn List.is(l: List, which: str, w: u64) -> str {
     let r = l.runs[w]
     let n = r.at + r.to - r.from
-    "@container done (width>${n - 1}.5px) and (width<$n.5px)"
+    "@container $which (width>${n - 1}.5px) and (width<$n.5px)"
 }
 
 /// Whatever could make a text wider or narrower, as `.typed` has it.

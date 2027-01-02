@@ -20,15 +20,22 @@ pub fn lookup(kind: i64, tables: [Vec<u8>]) -> Vec<u8> fails { page.Broken } {
     b
 }
 
-/// Where each of them begins, and then all of them. The first is `from` bytes in, without the list itself.
+/// Where each of them begins, and then all of them. The first is `from` bytes in, without the list itself. Only a beginning has
+/// to be within 65535 bytes, so if they are more than that the largest goes to the end.
 fn listed(mut b: Vec<u8>, tables: [Vec<u8>], from: u64) fails { page.Broken } {
+    let (all, largest) = (from + 2 * tables.len(), 0u64)
+    for i in 0..tables.len() { all += tables[i].len(); if tables[i].len() > tables[largest].len() { largest = i } }
+    let order = [i for i in 0..tables.len() if all <= 65535 || i != largest]
+    if order.len() < tables.len() { order.push(largest) }
+    let starts: Vec<u64> = Vec.filled(tables.len(), 0u64)
     let at = from + 2 * tables.len()
-    for t in tables {
+    for i in order {
         if at > 65535 { fail page.Broken { why: "these are too many words for one font" } }
-        two(mut b, at.to_i64())
-        at += t.len()
+        starts[i] = at
+        at += tables[i].len()
     }
-    for t in tables { adds(mut b, t) }
+    for s in starts { two(mut b, s.to_i64()) }
+    for i in order { adds(mut b, tables[i]) }
 }
 
 /// The table of all lookups. Those in `used` are what the feature does by itself, and the others are only for them.

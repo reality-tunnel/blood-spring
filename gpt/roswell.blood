@@ -163,7 +163,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
         p.excuses("aria-command-name", "the style sheet names it, with the word that it would finish")
         p.css(PAGE)
         p.tag("main") { p =>
-            p.component("web-gpt", "<span contenteditable=plaintext-only autofocus role=textbox aria-label=\"What gets abducted: an emoji, or a word\" spellcheck=false></span>") { p =>
+            p.component("web-gpt", "<span contenteditable=plaintext-only autofocus role=textbox aria-label=\"What gets abducted: an emoji, or one or two words\" spellcheck=false></span>") { p =>
                 p.css("/* ${m.p.len()} numbers, trained in Blood on the specification of web components and the Air Force's saucer files. No script. */")
                 p.css(LOOK)
                 p.css(m.alphabet().replace("\"\\a0\"", "\" \""))
@@ -171,6 +171,10 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                 p.css(b.css)
                 // The first thing it hears: so much of the one mark, and so much of the other.
                 p.css(".said{${page.join(w, ";") { j => "--n$j:calc(${gpt.printed(m.p[spec * w + j])} + var(--sky)*${gpt.printed(m.p[sky * w + j] - m.p[spec * w + j])})" }};--go:1}")
+                // Safari 26 overlooks most of what `:has()` changes deeper in the page, like the dial once somebody has typed. But it
+                // looks at all of it again when something changes that is handed on to all.
+                for s in 0..STOPS { p.css(".sight:has(#s$s:checked){--stop:$s}") }
+                p.css(".sight:has(#own:checked){--mine:1}")
                 for s in 0..STOPS {
                     p.css(".sight:has(#s$s:checked) .said{--sky:${gpt.printed(s.to_f64() / (STOPS - 1).to_f64())}}")
                     p.css(clock("$s", SEEDS[s]))
@@ -187,16 +191,21 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                 p.css(rules)
                 p.font("props", props(), PAINT)
                 // A word that is one of them turns into it once its last letter is there.
-                for d in props() { for w in 0..list.words.len() { if list.words[w] == d.word { p.css("${list.done(w)}{.sight:has(#own:checked) .is-${d.word}{display:inline-block}.code .letter{display:none}}") } } }
-                // A word that someone types, too: "the" and the letters. Behind a whole word comes a space, and what
+                for d in props() { for w in 0..list.words.len() { if list.words[w] == d.word {
+                    p.css("${list.one(w)}{.sight:has(#own:checked) .one-${d.word}{display:inline-block}.code{--one-drawn:1}}${list.two(w)}{.sight:has(#own:checked) .two-${d.word}{display:inline-block}.code{--two-drawn:1}}")
+                } } }
+                // A word that someone types, too: "the" and the letters. Behind the last whole word comes a space, and what
                 // is missing of another is up to the mind.
                 for at in 0..the.len() { p.css(".sight:has(#own:checked) .p$at>b{--typed:calc(min(1,var(--heard-key0))*${the[at] + 1} - 1)}") }
-                for k in 0..wordfont.LONGEST + 1 {
-                    let here = if k < wordfont.LONGEST { "min(1,var(--heard-key$k))*clamp(0,calc(var(--heard-so-far) - $k),1)*(var(--heard-key$k) + $a)" } else { "0" }
-                    let none = if k < wordfont.LONGEST { "(1 - min(1,var(--heard-key$k)))*" } else { "" }
-                    let behind = if k > 0 { "${none}min(1,var(--heard-key${k - 1}))*var(--heard-whole)*${gap + 1}" } else { "0" }
+                for k in 0..wordfont.SIGNS + 1 {
+                    // A space is 27, which isn't where the mind has it.
+                    let here = if k < wordfont.SIGNS { "min(1,var(--heard-key$k))*clamp(0,calc(var(--heard-so-far) - $k),1)*(var(--heard-key$k) + $a + clamp(0,calc(var(--heard-key$k) - 26),1)*${gap.to_i64() - a.to_i64() - 26})" } else { "0" }
+                    let none = if k < wordfont.SIGNS { "(1 - min(1,var(--heard-key$k)))*" } else { "" }
+                    let behind = if k > 0 { "${none}min(1,var(--heard-key${k - 1}))*clamp(0,calc(27 - var(--heard-key${k - 1})),1)*var(--heard-whole)*${gap + 1}" } else { "0" }
                     p.css(".sight:has(#own:checked) .p${the.len() + k}>b{--typed:calc($here + $behind - 1)}")
-                    if k < wordfont.LONGEST { p.css(".l$k{--sign:calc($end + min(1,var(--key$k))*(var(--key$k) + $a - 1 - $end));--here:clamp(0,calc(var(--so-far) - $k),1)}") }
+                    if k < wordfont.SIGNS {
+                        p.css(".l$k{--sign:calc($end + min(1,var(--key$k))*(var(--key$k) + $a - 1 - $end) + clamp(0,calc(var(--key$k) - 26),1)*${gap.to_i64() - a.to_i64() - 26});--here:clamp(0,calc(var(--so-far) - $k),1);font-size:calc(1em*(1 - var(--one-drawn,0)*clamp(0,calc(var(--one) - $k),1) - var(--two-drawn,0)*clamp(0,calc($k - var(--one)),1)))}")
+                    }
                 }
                 // The same in words, for whoever can't see it. What a seed says is known for all but words that
                 // aren't on the list.
@@ -214,7 +223,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                 for w in 0..list.words.len() { p.css("${list.done(w)}{.end{${page.join(STOPS, ";") { s => page.join(SEEDS[s].len(), ";") { i => "--m$s-$i:\"${replies.words[w][s][i]}\"" } }}}}") }
                 p.css(".sight:not(:has(#own:checked)) .typed{visibility:hidden;pointer-events:none}.sight:not(:has(#own:checked)) .accept{visibility:hidden!important}.sight:not(:has(#own:checked)) .letter{display:none}")
                 for k in 0..taken.len() {
-                    // Safari 26 overlooks a press for most of what is deeper in the page, but not for what it inherits.
+                    // Handed on, too, for the same reason.
                     p.css(".sight:has(#thing$k:checked){--shown$k:block;--boxed:1}.thing$k{display:var(--shown$k,none)}")
                     p.css(".thing$k{--from:calc(${k.to_i64() - 3}*min(44px,var(--wide)*.105))}")
                 }
@@ -231,9 +240,9 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                         // The slot is between the printed tags, and what's in it leaves. Letters have no
                         // shape here, only a width.
                         p.tag("span.typed") { p => p.html("<slot></slot>") }
-                        p.div(".rest") { p => p.div(".big") { p => p.div(".left") { p => p.div(".mind") { p => p.div(".pick") { p => p.div(".in") { p =>
+                        p.div(".rest") { p => p.div(".big") { p => p.div(".left") { p => p.div(".mind") { p => p.div(".kept") { p => p.div(".pick") { p => p.div(".in") { p => p.div(".then") { p => p.div(".all") { p =>
                             p.html("<div class=ghost><span class=accept tabindex=0 role=button></span></div>")
-                            p.div(".done") { p => p.div(".end") { p =>
+                            p.div(".done") { p => p.div(".one") { p => p.div(".two") { p => p.div(".end") { p =>
                             p.div(".hearing") { p =>
                                 p.div(".quiet[aria-hidden=true]") { p => p.tag("p.said") { p =>
                                 for t in 0..m.shape.places { p.html("<i class=\"p$t\"><b>") }
@@ -244,15 +253,16 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                             p.tag("p.code[aria-hidden=true]") { p =>
                                 p.put("span", "<web-gpt>")
                                 p.tag("span.home") { p => p.html("<label class=nothing for=own></label>"); p.tag("span.taken") { p =>
-                                    for k in 0..wordfont.LONGEST { p.html("<span class=\"letter l$k\"></span>") }
-                                    for d in props() { p.put("span.props.turned.is-${d.word}", d.word) }
+                                    for d in props() { p.put("span.props.turned.one-${d.word}", d.word) }
+                                    for k in 0..wordfont.SIGNS { p.html("<span class=\"letter l$k\"></span>") }
+                                    for d in props() { p.put("span.props.turned.two-${d.word}", d.word) }
                                 }
                                 for k in 0..taken.len() { p.html("<span class=thing$k><span class=props data-is=${taken[k].sign}>${taken[k].sign}</span></span>") }
                                 }
                                 p.put("span", "</web-gpt>")
                             }
-                            } }
-                        } } } } } }
+                            } } } }
+                        } } } } } } } } }
                     } }
                     p.div(".dial[role=radiogroup][aria-label=What it has in mind]") { p =>
                         p.put("span", "Spec")
@@ -290,18 +300,19 @@ const LOOK: str = "
 .sight { all: initial; display: block; --deep: 185px; --full: 100cqw; --up: -270px; --size: 24px; color: #f2f5dc; position: relative; height: 760px; overflow: hidden; overflow: clip; margin: 0; font: 15px/1 ui-sans-serif, system-ui, sans-serif; background:
   radial-gradient(1.2px 1.2px at 12% 18%, #fff, #fff0), radial-gradient(1px 1px at 27% 9%, #fff, #fff0), radial-gradient(1.5px 1.5px at 71% 14%, #ffe9c9, #fff0), radial-gradient(1px 1px at 88% 31%, #fff, #fff0), radial-gradient(1px 1px at 6% 44%, #fff, #fff0), radial-gradient(1.4px 1.4px at 93% 8%, #cfe0ff, #fff0), radial-gradient(1px 1px at 41% 5%, #fff, #fff0), radial-gradient(1px 1px at 81% 50%, #fff, #fff0),
   linear-gradient(#0a0d1c, #1b1c3a 55%, #5a2f4a 62%, #b65a3c 71%) }
+.all { --fits: min(var(--size), calc(var(--wide)/(20 + var(--long))*1.55)) }
 /* The desert. */
 .sight::before { content: ''; z-index: 1; position: absolute; inset: auto 0 0; height: 320px; background: #140d18; clip-path: polygon(0 21%, 7% 20%, 9% 5%, 19% 4%, 21% 19%, 34% 24%, 62% 25%, 74% 21%, 76% 9%, 80% 8%, 81% 12%, 90% 12%, 92% 21%, 100% 22%, 100% 100%, 0 100%) }
 .beam { position: absolute; left: 50%; top: 236px; width: 620px; height: 262px; margin-left: -310px; clip-path: polygon(41% 0, 59% 0, 100% 100%, 0 100%); background: linear-gradient(#f0ffb4d9, #dff29a59 55%, #dff29a2e); animation: flicker 5s infinite }
 @keyframes flicker { 0%, 91%, 94%, 97%, to { opacity: 1 } 92%, 95% { opacity: .55 } }
 .pool { position: absolute; z-index: 1; left: 50%; bottom: 176px; width: 680px; height: 100px; margin-left: -340px; border-radius: 50%; background: radial-gradient(closest-side, #dff29a66, #dff29a33 70%, #dff29a00) }
-.code { position: absolute; z-index: 1; left: 0; width: var(--wide); top: 515px; display: grid; grid-template-columns: 1fr auto 1fr; margin: 0; white-space: nowrap; pointer-events: none; font: var(--size)/40px ui-monospace, SFMono-Regular, Menlo, monospace; color: #f0ffb4 }
+.code { position: absolute; z-index: 1; left: 0; width: var(--wide); top: 515px; display: grid; grid-template-columns: 1fr auto 1fr; margin: 0; white-space: nowrap; pointer-events: none; font: var(--fits)/40px ui-monospace, SFMono-Regular, Menlo, monospace; color: #f0ffb4 }
 /* Whoever has no Tab key can press the letters that are offered. */
 .accept { outline: none }
-.row:has(.typed:focus-within) .accept { z-index: 3; left: calc(var(--wide)/2 + (var(--long)/2 - var(--missing))*1ch); top: 515px; width: calc(var(--missing)*1ch); height: 40px; cursor: pointer; font: var(--size)/40px ui-monospace, SFMono-Regular, Menlo, monospace }
+.row:has(.typed:focus-within) .accept { z-index: 3; left: calc(var(--wide)/2 + (var(--long)/2 - var(--missing))*1ch); top: 515px; width: calc(var(--missing)*1ch); height: 40px; cursor: pointer; font: var(--fits)/40px ui-monospace, SFMono-Regular, Menlo, monospace }
 .code > span { pointer-events: auto }
 .code > :first-child { text-align: right }
-.taken { position: relative; display: block; text-align: center; min-width: max(1.6em, calc(var(--plain)*.375px + 8px)); animation: typed 9s ease-in infinite }
+.taken { position: relative; display: block; height: 40px; white-space: pre; text-align: center; min-width: max(1.6em, calc(var(--plain)*.375px + 8px)); animation: typed 9s ease-in infinite }
 /* It comes from its button, and only then the saucer takes it. Each has its own element, so its clock starts when it appears. */
 .taken, .home > [class^=thing] { pointer-events: none }
 .home > [class^=thing] { position: absolute; left: 50%; top: 0; translate: -50% 0; animation: thing 9s ease-in .8s, typed 9s ease-in 9.8s infinite }

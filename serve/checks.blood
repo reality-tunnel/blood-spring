@@ -134,7 +134,7 @@ const SHOWN: str = "(()=>{const r=document.querySelector('web-gpt').shadowRoot,s
 const HEARD: str = "[...document.querySelector('web-gpt').shadowRoot.querySelectorAll('.aloud>span')].filter(e=>getComputedStyle(e).visibility=='visible').map(e=>JSON.parse(getComputedStyle(e,'::after').content.split(' / ')[1]||'\"\"')).join(' and ')"
 
 /// The word that the style sheet has read, and in brackets what it offers.
-const WORD: str = "(()=>{const s=getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.in')),n=k=>+s.getPropertyValue('--web-gpt-'+k),w=Array.from({length:12},(_,k)=>n('key'+k)).map(x=>x?String.fromCharCode(96+x):'').join('');return n('missing')?w.slice(0,n('so-far'))+'['+w.slice(n('so-far'))+']':w})()"
+const WORD: str = "(()=>{const s=getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.all')),n=k=>+s.getPropertyValue('--web-gpt-'+k),w=Array.from({length:25},(_,k)=>n('key'+k)).map(x=>x==27?' ':x?String.fromCharCode(96+x):'').join('');return n('missing')?w.slice(0,n('so-far'))+'['+w.slice(n('so-far'))+']':w})()"
 
 /// Presses where the text is, between the printed tags: a word is far wider than what there is to see, so its own middle is
 /// no place for that. Whoever comes with a mouse calls it home first.
@@ -162,6 +162,12 @@ fn thinks() needs { Browser } fails { Wrong } { let _ = Browser.ask("1")?; passe
 fn agrees(what: str, begins: str) needs { Browser } fails { Wrong } {
     let shown = Browser.ask(SHOWN)?
     same(what, shown, Browser.ask(HEARD)?)?
+    if !shown.starts_with(begins) { fail Wrong { why: "$what: `$shown` doesn't begin with `$begins`" } }
+}
+
+/// What is only drawn, as no page can have the words for each two.
+fn agrees_so_far(what: str, begins: str) needs { Browser } fails { Wrong } {
+    let shown = Browser.ask(SHOWN)?
     if !shown.starts_with(begins) { fail Wrong { why: "$what: `$shown` doesn't begin with `$begins`" } }
 }
 
@@ -196,6 +202,27 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     let turned = "(()=>{const r=document.querySelector('web-gpt').shadowRoot,w=q=>r.querySelector(q).getBoundingClientRect().width>0;return [...r.querySelectorAll('.turned')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.textContent).join()+' '+w('.l0')})()"
     for (more, shows) in [("bloo", " true"), ("d", "blood false"), ("s", " true")] { types(more)?; same("after `$more`", Browser.ask(turned)?, shows)? }
     for _ in 0u64..6 { Browser.key("Backspace")? }
+    // Two words, where the second is offered like the first, and each has its picture.
+    for (text, word, shows) in [("secret c", "secret c[ustom]", " true"), ("ow", "secret cow", "cow true")] {
+        types(text)?
+        same("two words, after `$text`", Browser.ask(WORD)?, word)?
+        same("and drawn", Browser.ask(turned)?, shows)?
+    }
+    thinks()?
+    agrees_so_far("two words", "the secret cow ")?
+    for _ in 0u64..2 { Browser.key("Backspace")? }
+    for (key, word) in [("Tab", "secret custom"), ("Shift+Tab", "secret c[ustom]")] { Browser.key(key)?; same("$key at the second word", Browser.ask(WORD)?, word)? }
+    let _ = Browser.ask("getSelection().selectAllChildren(document.querySelector('[contenteditable]'))")?
+    Browser.key("Backspace")?
+    types("blood cow")?
+    same("two pictures", Browser.ask(turned)?, "blood,cow false")?
+    for _ in 0u64..9 { Browser.key("Backspace")? }
+    // No second word can be told behind one that isn't on the list, so the page keeps what it had.
+    types("zebra cow")?
+    thinks()?
+    agrees_so_far("a second word behind an unknown one", "the zebra")?
+    for _ in 0u64..9 { Browser.key("Backspace")? }
+    thinks()?
     // Each stop of the dial, and its first three messages.
     for stop in 0u64..5 {
         chooses("#s$stop", "s$stop", "seed$stop")?
