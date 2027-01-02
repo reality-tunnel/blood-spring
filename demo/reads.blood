@@ -1,0 +1,41 @@
+/// What a GPT reads. Type something, and change how it's shown: the text stays the same, and only the font is another one.
+namespace reads
+
+const UFO: str = "
+......gggg......
+.....gwwggg.....
+....gwwggggg....
+..kkkkkkkkkkkk..
+.gggggggggggggg.
+gygggygggygggygg
+.gggggggggggggg.
+...kkkkkkkkkk...
+.....yyyyyy.....
+....yyyyyyyy....
+...yyyyyyyyyy..."
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, page.Web } {
+        let text = std.sys.Fs.read_text("gpt/words.txt") catch { _ => return 1 }
+        page.publish("What a GPT reads", { p => draw(mut p, text) })
+    }
+}
+
+fn draw(mut p: page.Page, text: str) needs { page.Root } {
+    // The words stand in the order of how often they are there, so the first ones count more.
+    let words = text.lines()
+    let all = ""
+    for i in 0..words.len() { for _ in 0..1 + 60 / (i + 3) { all.push("${words[i]} ") } }
+    let t = drawn.learn(all, 400)
+    p.tokens("pieces", t, .Pieces)
+    p.tokens("numbers", t, .Numbers)
+    p.font("letters", [drawn.Drawing { word: "zzz", rows: "#" }], [])
+    p.font("pictures", [drawn.Drawing { word: "ufo", rows: UFO }], [("g", "#9fb4c4"), ("w", "#f6efe2"), ("k", "#1c1517"), ("y", "#ffd95a")])
+    p.css("body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px;box-sizing:border-box;background:#14202b;color:#f6efe2;font:20px/1.5 ui-monospace,monospace}form{display:grid;gap:24px;width:min(1000px,92vw)}fieldset{border:0;margin:0;padding:0;display:flex;gap:8px;flex-wrap:wrap}legend{padding:0 0 8px}label.mode{padding:6px 16px;border:2px solid #9fb4c4;cursor:pointer}label.mode:has(:checked){background:#ffd95a;border-color:#ffd95a;color:#14202b}label.mode:focus-within{outline:3px solid #fff}label.mode input{position:absolute;opacity:0}textarea{display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:16px;border:3px solid #9fb4c4;border-radius:0;background:#0c141b;color:inherit;font-size:40px;line-height:1.6;resize:vertical}textarea:focus{outline:3px solid #ffd95a}")
+    for m in ["letters", "pieces", "numbers", "pictures"] { p.css(":root:has(#$m:checked) textarea{font-family:\"$m\"}") }
+    p.tag("form") { p =>
+        p.html("<fieldset><legend>Show it as</legend>")
+        for (m, says) in [("letters", "letters"), ("pieces", "tokens"), ("numbers", "what the GPT sees"), ("pictures", "pictures")] { p.html("<label class=mode><input type=radio name=mode id=$m${if m == "pieces" { " checked" } else { "" }}>$says</label>") }
+        p.html("</fieldset><label>Type here<textarea rows=3 spellcheck=false autofocus>a custom element was seen above roswell, and the ufo registered itself</textarea></label>")
+    }
+}

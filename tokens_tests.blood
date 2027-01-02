@@ -1,0 +1,27 @@
+namespace drawn
+
+test "what stands together most often becomes one, and then that with its neighbour" {
+    let t = learn("low low low low lower lower newest newest newest newest newest widest widest widest", 4)
+    assert [t.texts[PLAIN + i].clone() for i in 0..4u64] == ["es", "est", "lo", "low"] && t.pairs.len() == 4
+    assert [t.texts[n].clone() for n in t.reads("lowest slow")] == ["low", "est", " ", "s", "low"]
+}
+
+test "nothing is lost, whatever the text" {
+    let t = learn("the cat the cow the cat", 9)
+    for text in ["the cat", "THE cow!", "", "aaa  tthhee"] { let back = ""; for n in t.reads(text) { back.push(t.texts[n]) }; assert back == text }
+}
+
+test "it stops when nothing is left to learn, and learns the same each time" {
+    assert learn("ab ab", 99).pairs.len() == 1 && learn("a b c", 9).pairs.len() == 0
+    assert learn("ab ba ab ba cd", 5).texts == learn("cd ba ab ba ab", 5).texts
+}
+
+test "the font has a glyph, a box and letters for each token" {
+    let t = learn("the cat the cow the cat", 5)
+    for shows in [Shows.Pieces, .Numbers] {
+        let b = t.font(shows)?
+        let n = PLAIN + t.pairs.len()
+        let (_, long) = table(b, "hmtx")
+        assert sum(b) == 0xB1B0AFBA && long == 4 * (1 + n + 2 * (n - 1))
+    }
+}

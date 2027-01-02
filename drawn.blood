@@ -293,6 +293,11 @@ pub fn font(all: [Drawing], colours: [(str, str)]) -> Vec<u8> fails { page.Broke
         }
         bases.push(((DRAWN + i).to_i64(), from.to_i64(), (layers.len() - from).to_i64()))
     }
+    finished(g, bases, layers, colours, substitutions(spellings(all))?)?
+}
+
+/// The tables of a font around its glyphs: what it is made of in which colours, and the rules for its signs.
+fn finished(g: Glyphs, bases: [(i64, i64, i64)], layers: [(i64, i64)], colours: [(str, str)], rules: Vec<u8>) -> Vec<u8> fails { page.Broken } {
     let count = g.wide.len().to_i64()
     if count > 65000 || g.most > 16000 { fail page.Broken { why: "these drawings are too large for one font" } }
     let widest: i64 = 0
@@ -335,7 +340,7 @@ pub fn font(all: [Drawing], colours: [(str, str)]) -> Vec<u8> fails { page.Broke
         tables.push((0x434F4C52, colr))
         tables.push((0x4350414C, cpal))
     }
-    for (tag, t) in [(0x47535542u64, substitutions(spellings(all))?), (0x4F532F32, os2), (0x636D6170, cmap), (0x676C7966, g.data.clone()), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)] { tables.push((tag, t.clone())) }
+    for (tag, t) in [(0x47535542u64, rules.clone()), (0x4F532F32, os2), (0x636D6170, cmap), (0x676C7966, g.data.clone()), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)] { tables.push((tag, t.clone())) }
     file(tables)
 }
 
