@@ -36,7 +36,7 @@ test "several recordings are one" {
     let two = flame.from_sample("Call graph:\n    6 Thread_1  com.apple.main-thread\n    + 6 a  (in x)\n    +   2 c  (in x)\n    +   4 b  (in x)\n")?
     one.adds(two)
     let found: Vec<str> = [for_test(one, n) for n in ["a", "b", "c"]]
-    assert one.all == 10 && found == ["a 10", "b 7", "c 2"]
+    assert one.all == 10_000 && found == ["a 10000", "b 7000", "c 2000"]
 }
 
 fn for_test(f: flame.Flame, name: str) -> str {

@@ -41,7 +41,7 @@ fn Maker.adds(mut m: Maker, call: u64, took: u64) {
 
 /// A thread that only waits for something isn't at work.
 fn waits(name: str) -> bool {
-    for w in ["mach_msg", "__CFRunLoopServiceMachPort", "kevent", "semaphore_wait", "__psynch", "__workq_kernreturn", "__ulock_wait"] { if name.contains(w) { return true } }
+    for w in ["mach_msg", "__CFRunLoopServiceMachPort", "kevent", "semaphore_wait", "__semwait_signal", "nanosleep", "__select", "__psynch", "__workq_kernreturn", "__ulock_wait"] { if name.contains(w) { return true } }
     false
 }
 
@@ -119,7 +119,14 @@ fn from_events(list: std.json.Value, over: u64) -> Flame fails { Broken } {
     }
     // Whoever starts first is outside, and of two that start together the longer one.
     events.sort_by(|a, b| a.from.cmp(b.from).then(b.took.cmp(a.took)))
-    for e in events { if pages.contains(e.thread) { pages.insert(e.thread.clone(), (pages.get(e.thread) ?? 0) + e.took) } }
+    // What is in something else was counted with it.
+    let until: Map<str, u64> = Map.new()
+    for e in events {
+        if !pages.contains(e.thread) { continue }
+        let to = e.from + e.took
+        let from = std.num.max(e.from, until.get(e.thread) ?? 0)
+        if to > from { pages.insert(e.thread.clone(), (pages.get(e.thread) ?? 0) + to - from); until.insert(e.thread.clone(), to) }
+    }
     let (busiest, most) = ("", 0u64)
     for (thread, took) in pages.entries() { if took > most { busiest = thread.clone(); most = took } }
     if most == 0 { fail Broken { why: "no page did anything in this recording" } }
@@ -166,9 +173,22 @@ fn Flame.inner(f: Flame) -> Vec<Vec<u64>> {
     out
 }
 
+/// The same in microseconds, as two recordings may not have looked equally often.
+fn Flame.fine(f: Flame) -> Flame {
+    let scale = 1000.0 / f.each
+    Flame { calls: [Call { name: c.name.clone(), up: c.up, took: times(c.took, scale) } for c in f.calls], all: times(f.all, scale), each: 1000.0 }
+}
+
+fn times(x: u64, scale: f64) -> u64 { (x.to_f64() * scale).round().to_u64() }
+
 /// Another recording of the same, as if it had been one.
-pub fn Flame.adds(mut f: Flame, other: Flame) {
+pub fn Flame.adds(mut f: Flame, more: Flame) {
+    let other = more.fine()
     if f.calls.is_empty() { f.calls = other.calls.clone(); f.all = other.all; f.each = other.each; return }
+    let same = f.fine()
+    f.calls = same.calls.clone()
+    f.all = same.all
+    f.each = same.each
     let m = Maker { calls: f.calls.clone(), known: Map.new() }
     for i in 1..m.calls.len() { m.known.insert("${m.calls[i].up} ${m.calls[i].name}", i) }
     let place: Vec<u64> = [0]

@@ -100,6 +100,11 @@ fn answers(url: str) needs { http.Client, std.sys.Clock } fails { Wrong } {
     fail Wrong { why: "nobody is at $url" }
 }
 
+fn shown(url: str) needs { http.Client } fails { Wrong } {
+    let r = http.Client.get(url) catch { _ => fail Wrong { why: "nobody is at $url" } }
+    if !r.is_ok() { fail Wrong { why: "there is no page $url" } }
+}
+
 /// Shows the pages to whoever `does` something with them, and answers with how much was wrong.
 fn run(folder: str, job: Job) -> u64 needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.HostLookup, http.Client, tls.Tls } fails { Wrong } {
     // Each run has places of its own, so that two don't get in each other's way.
@@ -107,7 +112,10 @@ fn run(folder: str, job: Job) -> u64 needs { std.sys.Process, std.sys.Net, std.s
     let server = helper("./makeserve", [folder.clone(), "$port"])?
     let site = "http://127.0.0.1:$port"
     let end: Result<u64, str> = try {
-        answers("$site/${if job.pictures.len() > 6 && job.pictures[0] == "flame" { job.pictures[6].clone() } else { "radio-off.html" }}")?
+        let flames = job.pictures.len() > 6 && job.pictures[0] == "flame"
+        answers("$site/${if flames { job.pictures[6].clone() } else { "radio-off.html" }}")?
+        // The server answers for a page that isn't there, too, and such a page would be very fast.
+        if flames { for page in job.pictures[6..job.pictures.len()] { shown("$site/$page")? } }
         let bad: u64 = 0
         if job.chrome { bad += in_chrome(site, job.times, job.check, job.pictures)? }
         if job.safari { if job.pictures.len() > 0 { burns_safari(site, job.pictures, port + 1)? } else { bad += in_safari(site, job.times, port + 1, job.check)? } }

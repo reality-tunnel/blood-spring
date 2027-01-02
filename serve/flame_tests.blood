@@ -51,3 +51,22 @@ test "the page has no script, each bar its share of the one around it, and names
     // 60% of the time, and in there 4 of 6.
     assert html.contains("style=\"width:60%\"") && html.contains("style=\"width:66.667%\"")
 }
+
+test "sleeping isn't work either" {
+    let f = from_sample("Call graph:\n    9 Thread_1  com.apple.main-thread\n    + 9 main  (in x)\n    +   7 nanosleep  (in x)\n    +   | 7 __semwait_signal  (in x)\n    +   2 works  (in x)\n")?
+    assert f.calls[0].took == 2 && f.all == 9
+}
+
+test "two recordings count by the time they took, and not by how often somebody looked" {
+    // A hundred looks in 100 ms, all at work, and fifty in 100 ms, none at work.
+    let busy = Flame { calls: [Call { name: "all", up: 0, took: 100 }, Call { name: "a", up: 0, took: 100 }], all: 100, each: 1.0 }
+    let idle = Flame { calls: [Call { name: "all", up: 0, took: 0 }], all: 50, each: 0.5 }
+    busy.adds(idle)
+    assert busy.busy() == 0.5 && busy.all.to_f64() / busy.each == 200.0
+}
+
+test "the page that did the most isn't the one with the most in each other" {
+    // 600 us with 500 of them in a second one, against 900 in one.
+    let f = from_trace("[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":2,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"X\",\"name\":\"Task\",\"pid\":1,\"tid\":1,\"ts\":1000,\"dur\":600},{\"ph\":\"X\",\"name\":\"Layout\",\"pid\":1,\"tid\":1,\"ts\":1050,\"dur\":500},{\"ph\":\"X\",\"name\":\"Other\",\"pid\":2,\"tid\":1,\"ts\":1000,\"dur\":900}]")?
+    assert took(f, "Other") == 900 && took(f, "Task") == 0
+}

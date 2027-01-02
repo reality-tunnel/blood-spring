@@ -66,12 +66,13 @@ fn moves(x: u64, y: u64) -> str { "{\"type\":\"pointerMove\",\"duration\":60,\"x
 fn hand(what: str) -> str { "{\"type\":\"pointer\",\"id\":\"mouse\",\"parameters\":{\"pointerType\":\"mouse\"},\"actions\":[$what]}" }
 
 /// Does something with a hand, if Safari is listening. It only looks at its rules again when something moves, and then a
-/// press can go unnoticed on a page that stands still. So a millisecond passes once the page has heard of it.
+/// press can go unnoticed on a page that stands still. So once the page has heard of it, everything is moved a little and put
+/// back: no time has passed then.
 fn acts(at: str, what: str) needs { http.Client } fails { Wrong } {
     in_front(at)?
     sends("$at/actions", "{\"actions\":[$what]}")?
     in_front(at)?
-    let _ = asks(at, calmly("moving().forEach(a=>a.currentTime+=1)"))?
+    let _ = asks(at, calmly("nudges()"))?
 }
 
 fn in_front(at: str) needs { http.Client } fails { Wrong } {

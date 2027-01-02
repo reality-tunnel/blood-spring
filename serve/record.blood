@@ -21,8 +21,8 @@ fn does(step: str) needs { Browser, std.sys.Clock } fails { Wrong } {
 
 fn steps(all: str) -> Vec<str> { [s.trim().clone() for s in all.split(";") if s.trim() != ""] }
 
-/// Lets go of the clock, for good.
-const LIVES: str = "(()=>{const all=moving();for(const r of roots)for(const k of ['transitionrun','animationstart'])r.removeEventListener(k,holds,true);window.holds=()=>{};for(const a of all)if(a.playState=='paused')a.play()})()"
+/// Lets go of the clock, for good. What the page itself had stopped stays where it is.
+const LIVES: str = "lives()"
 
 /// One page while it is as it is for people, for as long as the steps take.
 fn watches(url: str, ready: str, doing: str) -> flame.Flame needs { Browser, std.sys.Clock } fails { Wrong } {
@@ -92,15 +92,25 @@ fn Watch.draws(w: Watch, seen: Seen, browser: str) needs { std.sys.Fs, std.sys.S
 
 fn Watch.nothing(w: Watch) -> Seen { Seen { flames: [flame.Flame { calls: [], all: 0, each: 1.0 } for _ in w.pages], times: [[] for _ in w.pages] } }
 
-/// The process of Safari that has our page: whoever works while the page does. They don't say it themselves, and the Mac has
-/// many of them.
+/// The process of Safari that has our page: the one that works when the page does and rests when it rests. They don't say it
+/// themselves, and the Mac has many of them, so if another one could be meant it looks again, and then gives up.
 fn whose(at: str) -> u64 needs { http.Client, std.sys.Process } fails { Wrong } {
-    let before = pages()?
-    let _ = asks(at, "(()=>{const t=performance.now();while(performance.now()-t<500);})()")?
-    let (who, most) = (0u64, 0.25f64)
-    for (pid, now) in pages()?.entries() { let more = now - (before.get(pid) ?? 0.0); if more > most { who = pid; most = more } }
-    if who == 0 { fail Wrong { why: "the process of Safari's page can't be found" } }
-    who
+    for _ in 0u64..8 {
+        let first = pages()?
+        let _ = asks(at, "new Promise(r=>setTimeout(r,400))")?
+        let rested = pages()?
+        let _ = asks(at, "(()=>{const t=performance.now();while(performance.now()-t<400);})()")?
+        let worked = pages()?
+        let found: Vec<u64> = []
+        let doubtful = false
+        for (pid, now) in worked.entries() {
+            let before = rested.get(pid) ?? 0.0
+            let more = (now - before) - (before - (first.get(pid) ?? 0.0))
+            if more > 0.28 && more < 0.6 { found.push(pid) } else if more > 0.1 { doubtful = true }
+        }
+        if found.len() == 1 && !doubtful { return found[0] }
+    }
+    fail Wrong { why: "nobody can say which process has Safari's page, as others work at the same time" }
 }
 
 /// The seconds that each page on this Mac has worked so far.
@@ -130,25 +140,35 @@ fn report() -> str needs { std.sys.Process } { "/tmp/blood-spring-press-${std.sy
 fn samples(at: str) -> u64 needs { http.Client, std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
     let who = whose(at)?
     let file = report()
-    for old in ["$file.txt", "$file.log"] { std.sys.Fs.remove(old) catch { _ => {} } }
+    cleans()
     // It tells on its way that it has begun, and a file can be read while it goes on.
     let child = helper("/bin/sh", ["-c", "exec /usr/bin/sample $who 120 1 -mayDie -file $file.txt > $file.log 2>&1"])?
     let pid = match child.detach() {
-        .Ok(pid) => pid
+        .Ok(pid) => pid.to_u64()
         .Err(e) => { let std.sys.IoDetachError { child: left, .. } = e; left.abort(); fail Wrong { why: "sample doesn't go on by itself" } }
     }
-    written("$file.log", "Sampling process")?
-    pid.to_u64()
+    written("$file.log", "Sampling process") catch { Wrong { why, .. } => { let _ = says(["/bin/kill", "-KILL", "$pid"])?; cleans(); fail Wrong { why } } }
+    pid
 }
 
-/// Stops it, and reads what it has to say.
+fn cleans() needs { std.sys.Process, std.sys.Fs } { for end in ["txt", "log"] { std.sys.Fs.remove("${report()}.$end") catch { _ => {} } } }
+
+
+/// Stops it, and reads what it has to say. Whatever happens, neither it nor its files stay.
 fn sampled(pid: u64, since: u64) -> flame.Flame needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
+    let end: Result<flame.Flame, str> = try { .Ok(reported(pid, since)?) } catch { Wrong { why, .. } => .Err(why) }
+    if end is .Err(_) { let _ = says(["/bin/kill", "-KILL", "$pid"])? }
+    cleans()
+    match end { .Ok(f) => f, .Err(why) => fail Wrong { why } }
+}
+
+fn reported(pid: u64, since: u64) -> flame.Flame needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
     let file = report()
     // It sometimes hears this and goes on, so it's told until it has stopped.
     let deadline = std.sys.Clock.now() + PATIENCE
     let tries: u64 = 0
     while !(std.sys.Fs.read_text("$file.log") catch { _ => "" }).contains("Sampling completed") {
-        if std.sys.Clock.now() > deadline { let _ = says(["/bin/kill", "-KILL", "$pid"])?; fail Wrong { why: "sample doesn't stop" } }
+        if std.sys.Clock.now() > deadline { fail Wrong { why: "sample doesn't stop" } }
         if tries % 25 == 0 { let _ = says(["/bin/kill", "-INT", "$pid"])? }
         tries += 1
         std.sys.Clock.sleep(std.time.millis(20))
@@ -159,7 +179,6 @@ fn sampled(pid: u64, since: u64) -> flame.Flame needs { std.sys.Process, std.sys
     let text = written("$file.txt", "Binary Images:")?
     let f = flame.from_sample(text) catch { flame.Broken { why } => fail Wrong { why } }
     f.each = f.all.to_f64() / took
-    for old in ["$file.txt", "$file.log"] { std.sys.Fs.remove(old) catch { _ => {} } }
     f
 }
 
