@@ -10,7 +10,8 @@
 namespace drawn
 
 /// The first 95 are the space and the plain signs. Each one after that is two earlier ones together.
-pub struct Tokens { pub pairs: Vec<(u64, u64)>, pub texts: Vec<str> }
+/// `drawn` are those that the font has a drawing for, see `only`.
+pub struct Tokens { pub pairs: Vec<(u64, u64)>, pub texts: Vec<str>, drawn: Vec<bool> }
 
 @derive(Copy, Eq)
 pub enum Shows { Pieces, Numbers }
@@ -19,7 +20,7 @@ const PLAIN: u64 = 95
 
 /// What stands together most often in these words, `many` times.
 pub fn learn(text: str, many: u64) -> Tokens {
-    let t = Tokens { pairs: [], texts: [std.text.from_utf8_lossy([(32 + i).to_u8()]) for i in 0..PLAIN] }
+    let t = Tokens { drawn: [], pairs: [], texts: [std.text.from_utf8_lossy([(32 + i).to_u8()]) for i in 0..PLAIN] }
     let often: Map<str, u64> = Map.new()
     for w in text.split_whitespace() { often.insert(w.clone(), (often.get(w) ?? 0) + 1) }
     let words: Vec<(Vec<u64>, u64)> = [(t.plain(w), n) for (w, n) in often.entries()]
@@ -40,6 +41,7 @@ pub fn learn(text: str, many: u64) -> Tokens {
         t.texts.push("${t.texts[a]}${t.texts[b]}")
         words = [(joined(w, a, b, made), n) for (w, n) in words]
     }
+    t.drawn = Vec.filled(t.texts.len(), true)
     t
 }
 
@@ -62,6 +64,13 @@ pub fn Tokens.reads(t: Tokens, text: str) -> Vec<u64> {
     out
 }
 
+/// The same tokens for a picture that only shows these texts. The others have no drawing, so the font is far smaller.
+pub fn Tokens.only(t: Tokens, texts: [str]) -> Tokens {
+    let drawn = Vec.filled(t.texts.len(), false)
+    for text in texts { for n in t.reads(text) { drawn[n] = true } }
+    Tokens { pairs: t.pairs.clone(), texts: t.texts.clone(), drawn }
+}
+
 const BOXES: [(str, str); 7] = [("a", "#ffd166"), ("b", "#7fd6b0"), ("c", "#8fc7ff"), ("d", "#ff9e80"), ("e", "#c9a8ff"), ("f", "#f3a6c8"), ("g", "#1a1420")]
 
 /// Some signs side by side, with a pixel in front.
@@ -79,11 +88,12 @@ fn line(text: str) -> Grid {
 pub fn Tokens.font(t: Tokens, shows: Shows) -> Vec<u8> fails { page.Broken } {
     let g = Glyphs { data: [], starts: [0], wide: [], most: 1 }
     g.add(Grid { on: [[true]], size: PIXEL, bottom: 0 }, 4 * PIXEL)
-    let lines = [line(match shows { .Pieces => t.texts[i].clone(), .Numbers => if i == 0 { " " } else { "$i" } }) for i in 0..t.texts.len()]
+    let lines = [line(if !t.drawn[i] { " " } else { match shows { .Pieces => t.texts[i].clone(), .Numbers => if i == 0 { " " } else { "$i" } } }) for i in 0..t.texts.len()]
     for l in lines { g.add(l, (l.on[0].len().to_i64() + 1) * PIXEL) }
     let bases: Vec<(i64, i64, i64)> = []
     let layers: Vec<(i64, i64)> = []
     for i in 1..lines.len() {
+        if !t.drawn[i] { continue }
         let wide = lines[i].on[0].len()
         bases.push(((i + 1).to_i64(), layers.len().to_i64(), 2))
         // The box, without its corners.

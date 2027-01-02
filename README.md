@@ -17,6 +17,10 @@ blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/bl
 
 **[radio](https://reality-tunnel.github.io/blood-spring/radio.html)** · **[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[a GPT that abducts a cow](https://reality-tunnel.github.io/blood-spring/roswell.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
 
+<img src="assets/tokens.svg" alt="Words are typed, and a font turns them into coloured tokens. Then it shows the number of each token." width="100%">
+
+A GPT doesn't read letters, it reads tokens. This is a font that does the same: its ligatures are the tokenizer. In a page you can type into it.
+
 ## Give this to your agent
 
 ```
@@ -33,6 +37,7 @@ The comments are the docs. Start with page.blood, then what you need:
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs
   drawn.blood   a font in which words are drawings: type cow and there is one
+  tokens.blood  a font that reads in tokens, like a GPT
   machine.blood numbers that go on by themselves, for games
   throw.blood   things to grab and throw
   liquid.blood  a tank of something

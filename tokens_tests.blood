@@ -16,6 +16,12 @@ test "it stops when nothing is left to learn, and learns the same each time" {
     assert learn("ab ba ab ba cd", 5).texts == learn("cd ba ab ba ab", 5).texts
 }
 
+test "a font for only some words is smaller, and reads them the same" {
+    let t = learn("the cat the cow the cat", 9)
+    let some = t.only(["the c", "the cow"])
+    assert some.reads("the cow") == t.reads("the cow") && some.font(.Numbers)?.len() < t.font(.Numbers)?.len()
+}
+
 test "the font has a glyph, a box and letters for each token" {
     let t = learn("the cat the cow the cat", 5)
     for shows in [Shows.Pieces, .Numbers] {
