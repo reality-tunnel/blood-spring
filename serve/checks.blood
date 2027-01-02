@@ -138,8 +138,8 @@ const WORD: str = "(()=>{const s=getComputedStyle(document.querySelector('web-gp
 
 /// Presses where the text is, between the printed tags: a word is far wider than what there is to see, so its own middle is
 /// no place for that. Whoever comes with a mouse calls it home first.
-fn presses_text() needs { Browser } fails { Wrong } {
-    let at = Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot.querySelector('.code>:nth-child(2)').getBoundingClientRect();return Math.round(r.x+r.width/2)+' '+Math.round(r.y+r.height/2)})()")?.split(" ")
+fn presses_over(it: str) needs { Browser } fails { Wrong } {
+    let at = Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot.querySelector('$it').getBoundingClientRect();return Math.round(r.x+r.width/2)+' '+Math.round(r.y+r.height/2)})()")?.split(" ")
     let (x, y) = (std.num.parse_u64(at[0]) ?? 0, std.num.parse_u64(at[1]) ?? 0)
     Browser.mouse(.Moves, x, y)?
     let _ = Browser.ask("1")?
@@ -257,8 +257,10 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     let far = 0u64
     for _ in 0u64..9 { passes(1000)?; far = std.num.max(far, std.num.parse_u64(Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot,y=q=>r.querySelector(q).getBoundingClientRect().y;return Math.max(0,Math.round(y('.home')-y('.thing7')))})()")?) ?? 0) }
     if far < 100 { fail Wrong { why: "the last one is only taken $far pixels up" } }
-    chooses("label:has(#own)", "own", "seed0")?
-    presses_text()?
+    // The text lies over the pencil, so a press picks it and puts the caret into the text. Nobody has to click into the box.
+    presses_over("label:has(#own)")?
+    until("the pencil", "document.querySelector('web-gpt').shadowRoot.querySelector('#own').checked", "true")?
+    same("the focus after the pencil", Browser.ask("document.activeElement===document.querySelector('[contenteditable]')")?, "true")?
     types("sau")?
     same("three letters", Browser.ask(WORD)?, "sau[cer]")?
     same("right after a key", Browser.ask(SHOWN)?, "it thinks")?
@@ -267,11 +269,11 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     agrees("a word that was finished with Tab", "the saucer ")?
     Browser.key("Tab")?
     same("when the focus is somewhere else", Browser.ask(WORD)?, "saucer")?
-    presses_text()?
+    presses_over(".code>:nth-child(2)")?
     same("back in the text", Browser.ask(WORD)?, "sau[cer]")?
     presses("web-gpt >>> .accept")?
     same("the offer pressed", Browser.ask(WORD)?, "saucer")?
-    presses_text()?
+    presses_over(".code>:nth-child(2)")?
     for _ in 0u64..3 { Browser.key("Backspace")? }
     same("all deleted", Browser.ask("$WORD+getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.nothing')).opacity")?, "1")?
     // Another word, on a page that is rude to everything in it.
