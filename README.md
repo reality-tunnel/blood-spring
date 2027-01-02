@@ -15,7 +15,7 @@ blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/bl
 
 <a href="https://reality-tunnel.github.io/blood-spring/radio.html"><picture><source media="(prefers-color-scheme: light)" srcset="assets/radio-day.jpg"><img src="assets/radio-night.jpg" alt="A radio mast at the sea sends out a song. Each star in the sky plays what the mast sent a moment ago. Click to hear it." width="100%"></picture></a>
 
-**[radio](https://reality-tunnel.github.io/blood-spring/radio.html)** · **[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[cover flow](https://reality-tunnel.github.io/blood-spring/flow.html)** · **[wave](https://reality-tunnel.github.io/blood-spring/wave.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
+**[radio](https://reality-tunnel.github.io/blood-spring/radio.html)** · **[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
 
 ## Give this to your agent
 
@@ -33,8 +33,13 @@ The comments are the docs. Start with page.blood, then what you need:
   liquid.blood  a tank of something
   song.blood    pages that move to a song
   gpt/          a GPT in CSS. `just learn lines.txt` trains it on your own lines
-Copy the nearest demo: demo/cards.blood, demo/flow.blood, demo/wave.blood, demo/radio.blood, gpt/finish.blood.
+Copy the nearest demo: demo/hang.blood, demo/radio.blood, demo/pong.blood, demo/cards.blood, gpt/finish.blood.
 Write demo/mine.blood with `namespace mine`, run `just page mine`, open demo/mine.html.
+Then see that it works, in real browsers and not only in your head:
+  serve/checks.blood    what has to be true of each page. Add yours: open it, press, let time pass, look
+  `just press 3 Chrome mine` does it three times, `just press` does all of them in Safari too
+A check never waits for real time: `passes(400)` is 400 ms on the page and none here. Break the page once on purpose, to
+see your check fail. One that only fails now and then is worse than none.
 If it says something is too hard, make the springs calmer or `within` larger. No JavaScript.
 
 What I want:

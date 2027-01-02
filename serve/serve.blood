@@ -1,0 +1,33 @@
+/// Shows the pages in a folder, as browsers only play sounds from a web server.
+///
+///     ./makeserve demo 8123
+namespace serve
+
+pub fn main() -> u8 { provide { std.sys.Host } {
+    let args = std.os.args()
+    if args.len() != 2 { std.sys.Stdio.eprintln("usage: serve FOLDER PORT"); return 2 }
+    try {
+        let port = std.num.parse_u64(args[1])?
+        if port == 0 || port > 65535 { std.sys.Stdio.eprintln("a port is from 1 to 65535"); return 2 }
+        provide { Folder(args[0].clone()) } { http.serve(port.to_u16())? }
+        0
+    } catch {
+        std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("can't serve at ${args[1]}: ${kind.message()}"); 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("`${args[1]}` isn't a port"); 2 }
+        std.Overflow { .. } => { std.sys.Stdio.eprintln("`${args[1]}` isn't a port"); 2 }
+        _ => { std.sys.Stdio.eprintln("the addresses clash"); 1 }
+    }
+} }
+
+/// Only for this machine, whatever name another page gives it.
+fn is_local(host: str) -> bool { let name = host[0..host.find(":") ?? host.len()]; name == "127.0.0.1" || name == "localhost" }
+
+layer Folder(root: str): http.App needs { std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Get, "/*path", 0)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if !is_local(req.header("host") ?? "") { return http.Response.text(403, "Only for this machine\n") }
+        if http.unmatched_response(req) is .Some(r) { return r }
+        http.serve_file(std.path.OsPath.from_str(root), req.param(0) ?? "", req).with_header("Cache-Control", "no-cache")
+    }
+}

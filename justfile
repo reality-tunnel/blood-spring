@@ -4,7 +4,7 @@ page name:
     blood build {{ if name == "life" { "gpt" } else { name } }}.main --opt 3 -o make{{name}}
     ./make{{name}} > demo/{{name}}.new && mv demo/{{name}}.new demo/{{name}}.html
 
-all: (page "cards") (page "dream") (page "finish") (page "wave") (page "flow") (page "pong") (page "hang") (page "trailer") hero
+all: (page "cards") (page "dream") (page "finish") (page "pong") (page "hang") (page "trailer") hero
 
 # The picture on top of the README.
 hero:
@@ -23,22 +23,22 @@ learn lines steps="16000":
 gather *folders:
     @rg -oIN -g '*.blood' '^\s*(pub |priv )?fn ([A-Za-z_][A-Za-z0-9_.]*\([^{}"]*\)( -> [^{}"]+)?) \{' -r '$2' {{folders}} | LC_ALL=C rg '^[A-Za-z0-9_ ()\[\]<>:,.-]{9,43}$' - | LC_ALL=C sort -u
 
-# The trailer as a film with sound: demo/trailer.mp4. PLAYWRIGHT is the folder of playwright-core.
-film: (page "trailer")
-    rm -rf film && for a in 0 5 10 15 20 25; do node browser/film.mjs demo/trailer.html film 30 60 $a $((a+5)) & done; wait
+# The trailer as a film with sound: demo/trailer.mp4.
+film: (page "trailer") presser
+    rm -rf film && for a in 0 10 20; do ./makepress film {{justfile_directory()}}/demo trailer.html film 60 $a $((a+10)) & done; wait
     blood build trailersound.main --opt 3 -o maketrailersound && ./maketrailersound demo/trailer.html > film/sound.wav
     ffmpeg -y -v error -framerate 60 -i film/%05d.jpg -i film/sound.wav -c:v libx264 -preset slow -crf 20 -vf scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p -color_range tv -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 192k -movflags +faststart -af loudnorm=I=-16:TP=-1.2:LRA=11 -ar 48000 -shortest demo/trailer.mp4
 
 # Puts the pages online: https://reality-tunnel.github.io/blood-spring/
 site:
     rm -rf .site && git worktree prune && git worktree add --detach .site
-    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/flow.html ../demo/wave.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../demo/radio*.html ../assets/share*.jpg ../assets/icon.png . && cp -r ../demo/songs . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
+    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../demo/radio*.html ../assets/share*.jpg ../assets/icon.png . && cp -r ../demo/songs . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
     git worktree remove --force .site && git branch -D gh-pages-new
 
-# The pictures for links, one for each page, in assets/. PLAYWRIGHT is the folder of playwright-core.
-share: (page "card")
-    node browser/still.mjs demo/card.html assets/share.jpg 1280 640 && rm demo/card.html
-    node browser/share.mjs
+# The pictures for links, one for each page, in assets/.
+share: (page "card") presser
+    ./makepress still {{justfile_directory()}}/demo card.html assets/share.jpg 1280 640 && rm demo/card.html
+    ./makepress share {{justfile_directory()}}/demo assets
 
 # The mast that plays the first song on the radio at night and jazz by day: demo/radio.html and its two songs.
 radio:
@@ -47,3 +47,13 @@ radio:
     ./makeradio night demo/songs/largo.flac > demo/radio.new && mv demo/radio.new demo/radio-night.html
     ./makeradio day demo/songs/tiger.flac > demo/radio.new && mv demo/radio.new demo/radio-day.html
     ./makeradio off > demo/radio-off.html
+
+# Presses buttons in the real Chrome and the real Safari, and looks: serve/checks.blood says what has to be true. Each check
+# runs so many times, as one that fails now and then is worth nothing. Safari needs "Allow remote automation" in its settings
+# for developers, and its window in front. `just press 3 Chrome pong` is only Pong, and leaves Safari alone.
+press times="2" browser="both" check="": presser
+    ./makepress {{justfile_directory()}}/demo {{times}} {{browser}} {{check}}
+
+# What presses, and what shows the pages to it.
+presser:
+    cd serve && blood build serve.main --opt 3 -o ../makeserve && blood build press.main --opt 3 -o ../makepress

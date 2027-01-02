@@ -1,4 +1,4 @@
-/// The teaser: thirty seconds on one clock, a web page like the others. `browser/film.mjs` films it.
+/// The teaser: thirty seconds on one clock, a web page like the others. `just film` films it.
 namespace trailer
 
 const WAVES: u64 = 24

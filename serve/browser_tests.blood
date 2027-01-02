@@ -1,0 +1,40 @@
+namespace press
+
+/// A page that gives each answer in turn, and then the last one for good.
+layer Says(answers: [str], move asked: std.sync.Atomic<u64>): Browser {
+    fn name() -> str { "a made-up browser" }
+    fn opens(_url: str) fails { Wrong } { }
+    fn ask(_script: str) -> str fails { Wrong } { answers[std.num.min(asked.fetch_add(1, .Relaxed), answers.len() - 1)].clone() }
+    fn press(x: u64, y: u64) fails { Wrong } { if x != 30 || y != 40 { fail Wrong { why: "pressed at $x, $y" } } }
+    fn mouse(_does: Mouse, _x: u64, _y: u64) fails { Wrong } { }
+    fn drags(_way: [(u64, u64)]) fails { Wrong } { }
+    fn key(_name: str) fails { Wrong } { }
+    fn sees() -> Vec<u8> fails { Wrong } { [] }
+    fn sized(_wide: u64, _high: u64) fails { Wrong } { }
+    fn slows(_times: u64) fails { Wrong } { }
+}
+
+test "what comes late is waited for, and no time passes here" {
+    provide { std.sys.Clock.Test, Says(["silence", "silence", "silence", "Largo"], std.sync.Atomic.new(0)) } {
+        until("play", "", "Largo")?
+        // Three times too early, and 50 ms after each.
+        assert std.sys.Clock.now() == 150_000_000
+    }
+}
+
+test "what never comes is given up after half a minute, which takes none" {
+    provide { std.sys.Clock.Test, Says(["Largo and Tiger Rag"], std.sync.Atomic.new(0)) } {
+        let said = ""
+        until("switch", "", "Tiger Rag") catch { Wrong { why, .. } => { said = why } }
+        assert said == "switch: it stays `Largo and Tiger Rag` and never becomes `Tiger Rag`" && std.sys.Clock.now() > PATIENCE
+    }
+}
+
+test "only what can be reached is pressed" {
+    provide { Says(["30 40", "something else is in front"], std.sync.Atomic.new(0)) } {
+        presses(".key")?
+        let said = ""
+        presses(".key") catch { Wrong { why, .. } => { said = why } }
+        assert said == "`d.querySelector(\".key\")` can't be pressed: something else is in front"
+    }
+}

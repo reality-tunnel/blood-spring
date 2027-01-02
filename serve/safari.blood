@@ -1,0 +1,98 @@
+/// The real Safari, over the driver that comes with macOS. Somebody has to allow it once: Safari, Settings, Developer,
+/// "Allow remote automation". A window opens that knows nothing of anybody's tabs.
+///
+/// Safari only takes a press while that window is in front of all others. Otherwise it says that all is well, and the page
+/// hears nothing. So each press looks before and after if the page has the focus, and if it hasn't, somebody was in the way.
+namespace press
+
+fn sends(url: str, body: str) -> std.json.Value needs { http.Client } fails { Wrong } {
+    let r = http.Client.post(url, .Json { data: body.clone() }) catch {
+        // That says nothing about the page.
+        _ => fail Wrong { why: "Safari's driver doesn't answer", away: true }
+    }
+    let text = r.text() catch { _ => fail Wrong { why: "Safari's driver says something strange" } }
+    let said = std.json.decode<std.json.Value>(text) catch { _ => fail Wrong { why: "Safari's driver says something strange: $text" } }
+    if !r.is_ok() { fail Wrong { why: "Safari: $text" } }
+    said.get("value") catch { _ => fail Wrong { why: "Safari's driver gives no answer" } }
+}
+
+/// `at` is the address of a window of the driver.
+layer Safari(at: str): Browser needs { http.Client } {
+    fn name() -> str { "Safari" }
+    fn opens(url: str) fails { Wrong } {
+        let _ = sends("$at/url", "{\"url\":${quoted(url)}}")?
+        let there = asks(at, THERE)?
+        if there != url { fail Wrong { why: "$url didn't open, $there did" } }
+        let _ = asks(at, HOLDS)?
+    }
+    fn ask(script: str) -> str fails { Wrong } { asks(at, calmly(script))? }
+    fn mouse(does: Mouse, x: u64, y: u64) fails { Wrong } {
+        acts(at, hand(match does { .Moves => moves(x, y), .Downs => DOWN, .Ups => UP }))?
+    }
+    fn press(x: u64, y: u64) fails { Wrong } { acts(at, hand("${moves(x, y)},$DOWN,$UP"))? }
+    fn drags(way: [(u64, u64)]) fails { Wrong } {
+        let all: Vec<str> = []
+        for i in 0..way.len() { all.push(moves(way[i].0, way[i].1)); if i == 0 { all.push(DOWN.clone()) } }
+        let text = ""
+        for i in 0..all.len() { if i > 0 { text.push(",") }; text.push(all[i]) }
+        acts(at, hand(text))?
+    }
+    fn key(name: str) fails { Wrong } {
+        let code = match name { "Tab" => "\u{E004}", "Enter" => "\u{E007}", "ArrowLeft" => "\u{E012}", "ArrowUp" => "\u{E013}", "ArrowRight" => "\u{E014}", "ArrowDown" => "\u{E015}", _ => name.clone() }
+        acts(at, "{\"type\":\"key\",\"id\":\"keys\",\"actions\":[{\"type\":\"keyDown\",\"value\":${quoted(code)}},{\"type\":\"keyUp\",\"value\":${quoted(code)}}]}")?
+    }
+    fn sees() -> Vec<u8> fails { Wrong } {
+        let r = http.Client.get("$at/screenshot") catch { _ => fail Wrong { why: "Safari gives no picture" } }
+        let said = r.json<std.json.Value>() catch { _ => fail Wrong { why: "Safari gives no picture" } }
+        let text = if said.get_view("value") is .Some(x) { x.as_str() ?? "" } else { "" }
+        std.enc.base64_decode_vec(text, .Standard) catch { _ => fail Wrong { why: "Safari's picture can't be read" } }
+    }
+    fn sized(wide: u64, high: u64) fails { Wrong } { let _ = sends("$at/window/rect", "{\"width\":$wide,\"height\":${high + 52}}")? }
+    fn slows(_times: u64) fails { Wrong } { }
+}
+
+const DOWN: str = "{\"type\":\"pointerDown\",\"button\":0}"
+const UP: str = "{\"type\":\"pointerUp\",\"button\":0}"
+
+/// A hand travels, and isn't somewhere else all at once.
+fn moves(x: u64, y: u64) -> str { "{\"type\":\"pointerMove\",\"duration\":60,\"x\":$x,\"y\":$y}" }
+
+fn hand(what: str) -> str { "{\"type\":\"pointer\",\"id\":\"mouse\",\"parameters\":{\"pointerType\":\"mouse\"},\"actions\":[$what]}" }
+
+/// Does something with a hand, if Safari is listening.
+fn acts(at: str, what: str) needs { http.Client } fails { Wrong } {
+    in_front(at)?
+    sends("$at/actions", "{\"actions\":[$what]}")?
+    in_front(at)?
+}
+
+fn in_front(at: str) needs { http.Client } fails { Wrong } {
+    if asks(at, "document.hasFocus()")? != "true" { fail Wrong { why: "Safari's window isn't in front", away: true } }
+}
+
+fn asks(at: str, script: str) -> str needs { http.Client } fails { Wrong } {
+    let said = sends("$at/execute/async", "{\"script\":${quoted("const done=arguments[0];(async()=>String(await($script)))().then(x=>done('+'+x),e=>done('-'+e))")},\"args\":[]}")?
+    let text = said.as_str() ?? ""
+    if text.starts_with("+") { text[1..text.len()].clone() } else { fail Wrong { why: "$text in $script" } }
+}
+
+/// How long somebody else may have Safari, in nanoseconds. It only takes one at a time.
+const TURN: u64 = 600_000_000_000
+
+/// Opens a window, as large as Chrome's page, once nobody else has one.
+fn window(driver: str) -> str needs { http.Client, std.sys.Clock } fails { Wrong } {
+    let deadline = std.sys.Clock.now() + TURN
+    let made = std.json.Value.Null
+    while made.is_null() {
+        made = sends("$driver/session", "{\"capabilities\":{\"alwaysMatch\":{\"browserName\":\"safari\"}}}") catch { Wrong { why, away } => {
+            if !(why.contains("already paired") || away) || std.sys.Clock.now() > deadline { fail Wrong { why } }
+            std.sys.Clock.sleep(std.time.millis(1000))
+            std.json.Value.Null
+        } }
+    }
+    let id = if made.get_view("sessionId") is .Some(x) { x.as_str() ?? "" } else { "" }
+    if id == "" { fail Wrong { why: "Safari gives no window. Is \"Allow remote automation\" on, in its settings for developers?" } }
+    let at = "$driver/session/$id"
+    let _ = sends("$at/window/rect", "{\"x\":40,\"y\":60,\"width\":1280,\"height\":860}")?
+    at
+}

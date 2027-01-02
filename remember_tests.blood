@@ -1,0 +1,55 @@
+namespace page
+
+test "two that are called the same don't know of each other" {
+    let p = empty()
+    let (a, b) = (p.remember("light", 2), p.remember("light", 2))
+    assert a.now() != b.now()
+    p.presses(a, 1, "label.sun", "Day")
+    p.when(b, 1, ".x{top:0}")
+    assert p.wrong == "" && p.body.contains("for=\"my1-light-1\"") && p.css.contains("@container style(--my2-light:1){.x{top:0}}")
+}
+
+test "a name can't get out of the style sheet" {
+    let p = empty()
+    let m = p.remember("a b}{;--c\"", 2)
+    assert m.now() == "var(--my1-abc)"
+}
+
+test "one press is one thing: nothing is remembered by what a finger does before the click" {
+    let p = empty()
+    let _ = p.swaps("song", pages: ["a.html", "b.html"], empty: "e.html") { next => "$next" }
+    let _ = p.remember("light", 3)
+    assert p.wrong == "" && !p.css.contains(":active") && !p.css.contains("000s")
+    // What brings the next page is that the form was sent that empties this one.
+    assert p.body.contains("<form target=my1-song-0 action=\"e.html\"><input type=checkbox checked required class=sent0")
+    assert p.css.contains(":root:has(.my1-song .sent0:user-valid){--my1-song-turn:1;")
+}
+
+test "pages take turns, and a light screen begins with the second" {
+    let p = empty()
+    let _ = p.swaps("song", pages: ["a.html", "b.html"], empty: "e.html", turns: 3, start: .Screen) { next => "to $next" }
+    let (dark, light) = (p.body.split("my1-song-light\">")[0].clone(), p.body.split("my1-song-light\">")[1].clone())
+    assert page_order(dark) == "aba" && page_order(light) == "bab"
+    // Their button says what comes next, and the last one starts anew.
+    assert dark.contains("class=\"is0 to1\">to 1<") && light.contains("class=\"is0 to0\">to 0<") && dark.contains("<form><button class=\"is2 to1\">")
+}
+
+fn page_order(x: str) -> str { let out = ""; let parts = x.split("src=\""); for i in 1..parts.len() { out.push(parts[i][0..1]) }; out }
+
+test "what can't be is refused" {
+    let p = empty()
+    let m = p.remember("light", 2)
+    p.presses(m, 2, "label.x", "")
+    assert p.wrong.contains("only goes up to 1")
+    let q = empty()
+    let n = q.remember("light", 2)
+    q.presses(n, 1, "button.x", "")
+    assert q.wrong.contains("has to be a label")
+    let r = empty()
+    let _ = r.remember("light", 3, .Screen)
+    assert r.wrong.contains("dark or light")
+    let s = empty()
+    let w = s.swaps("song", pages: ["a.html", "b.html"], empty: "e.html") { _ => "" }
+    s.presses(w, 1, "label.x", "")
+    assert s.wrong.contains("has its own button")
+}

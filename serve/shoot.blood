@@ -1,0 +1,76 @@
+/// Makes pictures of our pages, and films.
+///
+///     ./makepress still DEMO PAGE OUT.jpg 1280 640     the page as it is after a moment
+///     ./makepress share DEMO OUT                       the pictures for links to the pages
+///     ./makepress film DEMO PAGE OUT 60 0 30           so many pictures a second, from one second to another
+///
+/// A film is made picture by picture, and for each the clock of the page is set to its time. So nothing can stutter.
+namespace press
+
+/// What is caught for a link, with a headline on it: the page, the lines with a `|` in between, what its style has to give way to, and what to do first.
+struct Poster { page: str, says: str, css: str, act: str }
+
+const POSTERS: [Poster; 5] = [
+    Poster { page: "finish", says: "CSS that|writes CSS.", css: "form{display:block;padding:0}h1,.below,.more{display:none!important}.line{position:absolute!important;left:556px;top:60px;width:684px!important;max-width:none!important;height:520px!important}.keys{grid-template-rows:repeat(5,72px)!important}.keys label{height:72px!important}.line{font-size:36px!important}b::before{animation:none!important}", act: "keys tra" }
+    Poster { page: "hang", says: "", css: ".top h1{zoom:1.1}.lamps{margin-top:-300px!important;border:0!important}", act: "scroll" }
+    Poster { page: "pong", says: "Pong,|in CSS.", css: "form>*:not(:has(.field)){display:none!important}body{display:block!important}.field{position:absolute!important;left:500px;top:110px;zoom:1}", act: "play" }
+    Poster { page: "cards", says: "A deck of cards|on springs.", css: "form{visibility:hidden}.scene{position:absolute!important;left:552px;top:70px;zoom:1.02}.say{color:#eef0e6}", act: "open" }
+    Poster { page: "trailer", says: "Not a video.|A web page.", css: "h1:not(.say){display:none!important}.stage{left:76%!important}", act: "2300" }
+]
+
+fn writes(path: str, picture: Vec<u8>) needs { std.sys.Fs } fails { Wrong } { std.sys.Fs.write(path, picture) catch { _ => fail Wrong { why: "can't write $path" } } }
+
+/// Lets time pass in steps, as what goes by the place of something needs to be drawn in between.
+fn goes_on(ms: u64) needs { Browser } fails { Wrong } { for _ in 0..ms / 50 { passes(50)?; let _ = Browser.ask("1")? } }
+
+fn shares(site: str, out: str) needs { Browser, std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    for p in POSTERS {
+        Browser.opens("$site/${p.page}.html")?
+        let lines: Vec<str> = if p.says == "" { [] } else { [l.clone() for l in p.says.split("|")] }
+        let top = 320 - lines.len() * 91 / 2
+        let _ = Browser.ask("(()=>{const s=document.createElement('style');s.textContent=${quoted(".say{position:absolute!important;left:48px;margin:0;z-index:9;font:400 84px/1.08 ui-serif,Georgia,serif!important;color:#f3e9d8;white-space:nowrap}${p.css}")};document.head.append(s);${std.json.encode<Vec<str>>(lines)}.forEach((t,i)=>{const d=document.createElement('div');d.className='say';d.style.top=$top+i*91+'px';d.textContent=t;document.body.append(d)})})()")?
+        match p.act {
+            "keys tra" => for c in ["t", "r", "a"] { let _ = Browser.ask("[...document.querySelectorAll('.keys label')].find(l=>l.textContent==${quoted(c)}&&l.offsetParent).click()")?; rests()? }
+            "scroll" => for k in 1u64..6 { let _ = Browser.ask("scrollTo(0,${20 * k})")?; goes_on(50)? }
+            "play" => { presses(".start")?; goes_on(3300)? }
+            "open" => { let _ = Browser.ask("(()=>{document.querySelector('#open-1').checked=true})()")?; rests()? }
+            _ => { let _ = Browser.ask("document.documentElement.classList.add('film')")?; passes(std.num.parse_u64(p.act) ?? 0)? }
+        }
+        let _ = Browser.ask("1")?
+        writes("$out/share-${p.page}.jpg", Browser.sees()?)?
+        std.sys.Stdio.eprintln("$out/share-${p.page}.jpg")
+    }
+}
+
+fn films(url: str, out: str, per_second: u64, from: u64, to: u64) needs { Browser, std.sys.Fs } fails { Wrong } {
+    std.sys.Fs.make_dir_all(out) catch { _ => fail Wrong { why: "can't make $out" } }
+    Browser.opens(url)?
+    let _ = Browser.ask("document.documentElement.classList.add('film')")?
+    // The first pictures after loading can still show an older state.
+    for _ in 0u64..3 { sets(from * 1000)?; let _ = Browser.sees()? }
+    for i in from * per_second..to * per_second {
+        sets(i * 1000 / per_second)?
+        let name = "00000$i"
+        writes("$out/${name[name.len() - 5..name.len()]}.jpg", Browser.sees()?)?
+    }
+}
+
+fn sets(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{for(const a of moving())a.currentTime=$ms})()")?; let _ = Browser.ask("1")? }
+
+/// One of the three. It says if it knew what to do.
+fn shoots(site: str, args: [str]) -> bool needs { Browser, std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    let n = [std.num.parse_u64(a) ?? 0 for a in args]
+    if args[0] == "still" && args.len() == 6 {
+        Browser.sized(n[4], n[5])?
+        Browser.opens("$site/${args[2]}")?
+        goes_on(600)?
+        writes(args[3], Browser.sees()?)?
+    } else if args[0] == "share" && args.len() == 3 {
+        Browser.sized(1280, 640)?
+        shares(site, args[2])?
+    } else if args[0] == "film" && args.len() == 7 {
+        Browser.sized(1920, 1080)?
+        films("$site/${args[2]}", args[3], n[4], n[5], n[6])?
+    } else { return false }
+    true
+}
