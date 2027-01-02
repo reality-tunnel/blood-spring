@@ -6,7 +6,7 @@ namespace roles
 /// press or fill in, `p` can't have a name, `c` has nothing in it that somebody could press, as it's read as one thing.
 struct Role { name: str, must: str, may: str, is: str }
 
-const ALL: [Role; 72] = [
+const ALL: [Role; 79] = [
     Role { name: "alert", must: "", may: "expanded", is: "" }
     Role { name: "alertdialog", must: "", may: "expanded modal", is: "n" }
     Role { name: "application", must: "", may: "activedescendant expanded", is: "n" }
@@ -76,13 +76,20 @@ const ALL: [Role; 72] = [
     Role { name: "strong", must: "", may: "", is: "p" }
     Role { name: "switch", must: "checked", may: "expanded readonly required", is: "nwc" }
     Role { name: "tab", must: "", may: "posinset selected setsize expanded", is: "nwc" }
+    Role { name: "table", must: "", may: "colcount rowcount expanded", is: "" }
+    Role { name: "tablist", must: "", may: "level multiselectable orientation activedescendant expanded", is: "" }
+    Role { name: "tabpanel", must: "", may: "expanded", is: "" }
+    Role { name: "term", must: "", may: "expanded", is: "" }
+    Role { name: "toolbar", must: "", may: "orientation activedescendant expanded", is: "" }
+    Role { name: "tree", must: "", may: "multiselectable required activedescendant expanded orientation", is: "" }
+    Role { name: "treegrid", must: "", may: "activedescendant colcount expanded level multiselectable orientation readonly required rowcount", is: "" }
     Role { name: "textbox", must: "", may: "activedescendant autocomplete multiline placeholder readonly required", is: "nw" }
     Role { name: "tooltip", must: "", may: "expanded", is: "n" }
     Role { name: "treeitem", must: "", may: "checked expanded level posinset selected setsize", is: "nw" }
 ]
 
 /// What else there is, and nothing that the rules need to know of it.
-const OTHERS: str = " table tablist tabpanel term text time timer toolbar tree treegrid subscript superscript suggestion mark comment "
+const OTHERS: str = " text time timer subscript superscript suggestion mark comment "
 
 pub fn known(role: str) -> bool { OTHERS.contains(" $role ") || find(role) is .Some(_) }
 
@@ -112,7 +119,7 @@ const VALUES: [(str, str); 53] = [
     ("disabled", "true false"), ("dropeffect", "copy execute link move none popup"), ("errormessage", "ids"), ("expanded", "true false undefined"), ("flowto", "ids"), ("grabbed", "true false undefined"), ("haspopup", "true false menu listbox tree grid dialog")
     ("hidden", "true false undefined"), ("invalid", "grammar false spelling true"), ("keyshortcuts", "text"), ("label", "text"), ("labelledby", "ids"), ("level", "whole"), ("live", "assertive off polite"), ("modal", "true false"), ("multiline", "true false")
     ("multiselectable", "true false"), ("orientation", "horizontal undefined vertical"), ("owns", "ids"), ("placeholder", "text"), ("posinset", "whole"), ("pressed", "false mixed true undefined"), ("readonly", "true false")
-    ("relevant", "additions all removals text"), ("required", "true false"), ("roledescription", "text"), ("rowcount", "whole"), ("rowindex", "whole"), ("rowspan", "whole"), ("selected", "true false undefined"), ("setsize", "whole")
+    ("relevant", "parts"), ("required", "true false"), ("roledescription", "text"), ("rowcount", "whole"), ("rowindex", "whole"), ("rowspan", "whole"), ("selected", "true false undefined"), ("setsize", "whole")
     ("sort", "ascending descending none other"), ("valuemax", "number"), ("valuemin", "number"), ("valuenow", "number"), ("valuetext", "text"), ("rowindextext", "text"), ("colindextext", "text")
 ]
 

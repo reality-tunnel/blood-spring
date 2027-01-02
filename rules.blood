@@ -38,6 +38,9 @@ struct Look {
     /// The shadow root of an element, or 0.
     wall: Vec<u64>
     ids: Map<str, u64>
+    /// Who says that it has this one in it, by `aria-owns`, or 0. And whether it's in a dialog that isn't open yet.
+    owner: Vec<u64>
+    closed: Vec<bool>
 }
 
 fn Look.tag(l: Look, i: u64) -> str { l.tree.nodes()[i].tag.clone() }
@@ -48,7 +51,7 @@ fn Look.find(l: Look, i: u64, id: str) -> Option<u64> { let key = "${l.root[i]} 
 fn Look.of(page: str) -> Look fails { html.ParseError } {
     let tree = html.parse(std.bytes.of_str(page), html.ParseOptions { max_depth: 4096 })?
     let n = tree.nodes().len()
-    let l = Look { tree, up: Vec.filled(n, 0), root: Vec.filled(n, 0), seen: Vec.filled(n, Seen.All), wall: Vec.filled(n, 0), ids: Map.new() }
+    let l = Look { tree, up: Vec.filled(n, 0), root: Vec.filled(n, 0), seen: Vec.filled(n, Seen.All), wall: Vec.filled(n, 0), ids: Map.new(), owner: Vec.filled(n, 0), closed: Vec.filled(n, false) }
     // Whoever is around comes before what is inside.
     for i in 0..n {
         let tag = l.tag(i)
@@ -56,13 +59,15 @@ fn Look.of(page: str) -> Look fails { html.ParseError } {
         if shadow { l.wall[l.up[i]] = i }
         let gone = l.tree.has_attr(i, "inert") || (l.tree.has_attr(i, "hidden") && l.attr(i, "hidden") != "until-found") || undrawn(l.attr(i, "style")) || (tag == "template" && !shadow) || (tag == "input" && std.text.ascii_lower_str(l.attr(i, "type")) == "hidden")
         if gone { l.seen[i] = .None } else if l.seen[i] == .All && l.attr(i, "aria-hidden") == "true" { l.seen[i] = .Eyes }
-        for k in l.tree.children(i) { l.up[k] = i; l.root[k] = if shadow { i } else { l.root[i] }; l.seen[k] = l.seen[i] }
+        if tag == "dialog" && !l.tree.has_attr(i, "open") { l.closed[i] = true }
+        for k in l.tree.children(i) { l.closed[k] = l.closed[i]; l.up[k] = i; l.root[k] = if shadow { i } else { l.root[i] }; l.seen[k] = l.seen[i] }
         let id = l.attr(i, "id")
         if id != "" && !l.ids.contains("${l.root[i]} $id") { l.ids.insert("${l.root[i]} $id", i) }
     }
     // What a slot has of its own is gone once something is put into it.
     for i in 0..n { if l.tag(i) == "slot" && l.root[i] != 0 { let given = l.inside(i); if given.len() > 0 && l.up[given[0]] != i { for k in l.tree.children(i) { l.seen[k] = .None } } } }
     for i in 1..n { if l.seen[l.up[i]] == .None { l.seen[i] = .None } }
+    for i in 0..n { for id in l.attr(i, "aria-owns").split_whitespace() { if l.find(i, id) is .Some(k) { l.owner[k] = i } } }
     l
 }
 
@@ -178,8 +183,11 @@ fn Look.born(l: Look, i: u64) -> str {
         "li" => "listitem"
         "nav" => "navigation"
         "main" => "main"
-        "aside" => "complementary"
+        "aside" => if l.part_of(i) && l.told(i) == "" { "" } else { "complementary" }
         "article" => "article"
+        "fieldset" => "group"
+        "footer" => if l.part_of(i) { "" } else { "contentinfo" }
+        "header" => if l.part_of(i) { "" } else { "banner" }
         "dialog" => "dialog"
         "textarea" => "textbox"
         "select" => if l.tree.has_attr(i, "multiple") { "listbox" } else { "combobox" }
@@ -188,7 +196,7 @@ fn Look.born(l: Look, i: u64) -> str {
         "meter" => "meter"
         "table" => "table"
         "tr" => "row"
-        "td" => "cell"
+        "td" => if l.in_grid(i) { "gridcell" } else { "cell" }
         "th" => "columnheader"
         "hr" => "separator"
         "input" => match std.text.ascii_lower_str(l.attr(i, "type")) {
@@ -211,9 +219,33 @@ fn Look.born(l: Look, i: u64) -> str {
     }
 }
 
+/// Whether it belongs to a part of the page, and not to all of it.
+fn Look.part_of(l: Look, i: u64) -> bool {
+    let u = l.up[i]
+    while u != 0 { if among(l.tag(u), ["article", "aside", "nav", "section"]) { return true }; u = l.up[u] }
+    false
+}
+
+/// Whether its table is one to move around in.
+fn Look.in_grid(l: Look, i: u64) -> bool {
+    let u = l.up[i]
+    while u != 0 { if l.tag(u) == "table" { return among(l.attr(u, "role"), ["grid", "treegrid"]) }; u = l.up[u] }
+    false
+}
+
+/// Whether nothing at all is in it.
+fn Look.empty(l: Look, i: u64) -> bool {
+    for k in l.tree.children(i) { if l.tag(k) != "" { return false } }
+    l.tree.text_content(i).trim() == ""
+}
+
 /// What an element is: what it says, if there is such a thing, or else what it's born as.
 fn Look.role(l: Look, i: u64) -> str {
-    for r in std.text.ascii_lower_str(l.attr(i, "role")).split_whitespace() { if roles.known(r) { return r.clone() } }
+    for r in std.text.ascii_lower_str(l.attr(i, "role")).split_whitespace() {
+        // Who says that it's nothing and then goes on talking about itself isn't believed.
+        if (r == "none" || r == "presentation") && l.born(i) != "" && (l.says_more(i) || l.focused(i)) { return l.born(i) }
+        if roles.known(r) { return r.clone() }
+    }
     l.born(i)
 }
 
@@ -247,7 +279,11 @@ fn Look.aria(l: Look, i: u64, mut out: Vec<Fault>) {
         if value != "" && !roles.may(acts, what) { out.push(Fault { rule: "aria-allowed-attr", why: "${l.said(i)} can't have an `${a.name}`, as it's ${if role == "" { "nothing in particular" } else { "a $role" }}" }) }
     }
     if said != "" && role != l.born(i) {
-        for what in roles.must(role) { if l.attr(i, "aria-$what") == "" && !(what == "valuenow" && among(tag, ["input", "textarea"])) { out.push(Fault { rule: "aria-required-attr", why: "${l.said(i)} is a $role, so it needs an `aria-$what`" }) } }
+        // A box that can be ticked already says whether it is.
+        let ticks = tag == "input" && among(std.text.ascii_lower_str(l.attr(i, "type")), ["checkbox", "radio"])
+        let must = roles.must(role)
+        if role == "separator" && l.reachable(i) { must.push("valuenow") }
+        for what in must { if l.attr(i, "aria-$what") == "" && !(what == "checked" && ticks) && !(what == "valuenow" && among(tag, ["input", "textarea", "select"])) { out.push(Fault { rule: "aria-required-attr", why: "${l.said(i)} is a $role, so it needs an `aria-$what`" }) } }
     }
     l.family(i, role, mut out)
 }
@@ -258,6 +294,7 @@ fn fits(kind: str, value: str) -> bool {
         "text" => true
         "id" => true
         "ids" => true
+        "parts" => { for x in value.split_whitespace() { if !among(x, ["additions", "all", "removals", "text"]) { return false } }; true }
         "whole" => value == "" || (std.num.parse_i64(value) ?? -99) != -99
         "number" => value == "" || (std.num.parse_f64(value) ?? -99.5) != -99.5
         _ => value == "" || " $kind ".contains(" ${std.text.ascii_lower_str(value)} ")
@@ -291,9 +328,9 @@ fn Look.around(l: Look, i: u64) -> u64 {
 
 fn Look.family(l: Look, i: u64, role: str, mut out: Vec<Fault>) {
     let said = l.attr(i, "role")
-    let wants = if said == "" { "" } else { family_of(role) }
+    let wants = if std.text.ascii_lower_str(said).contains(role) && role != "" { family_of(role) } else { "" }
     if wants != "" {
-        let u = l.around(i)
+        let u = if l.owner[i] != 0 { l.owner[i] } else { l.around(i) }
         // Who is nobody in particular is looked through.
         while u != 0 && (l.role(u) == "" || l.role(u) == "none" || l.role(u) == "presentation") { u = l.around(u) }
         if u == 0 || !" $wants ".contains(" ${l.role(u)} ") { out.push(Fault { rule: "aria-required-parent", why: "${l.said(i)} is a $role, so it has to be in a ${wants.replace(" ", " or ")}" }) }
@@ -335,7 +372,7 @@ fn Look.or_text(l: Look, i: u64) -> str { if l.tag(i) == "" { "text" } else { l.
 fn Look.reached(l: Look, i: u64) -> Option<u64> {
     for k in l.inside(i) {
         if l.tag(k) == "" || l.seen[k] == .None { continue }
-        if l.focused(k) && ((l.plainly_focused(k) && l.tag(k) != "iframe") || roles.is(l.role(k), "w")) { return .Some(k) }
+        if l.tag(k) != "iframe" && l.focused(k) && (l.plainly_focused(k) || roles.is(l.role(k), "w")) { return .Some(k) }
         if l.reached(k) is .Some(x) { return .Some(x) }
     }
     .None
@@ -349,10 +386,15 @@ fn Look.inner(l: Look, i: u64) -> bool {
 /// What a button is called, whatever it says that it is.
 fn Look.own(l: Look, i: u64) -> str { if l.inner(i) { l.name(i) } else { l.told(i) } }
 
+/// Whether a click or a script could put the focus there, even if Tab doesn't.
+fn Look.reachable(l: Look, i: u64) -> bool {
+    !l.tree.has_attr(i, "disabled") && (l.plainly_focused(i) || (std.num.parse_i64(l.attr(i, "tabindex")) ?? -99) != -99)
+}
+
 /// Whether it still needs the name that it needs by birth: if it says that it's something else, that may need none.
 fn Look.expects(l: Look, i: u64) -> bool {
     let said = l.attr(i, "role")
-    if said == "" || !roles.known(said) { return true }
+    if said == "" || !roles.known(said) || l.reachable(i) { return true }
     if l.tag(i) == "img" { return among(said, ["img", "image", "none", "presentation", "link", "button", "checkbox", "switch", "radio", "menuitem", "option", "slider", "textbox", "listbox", "dialog", "progressbar", "meter"]) }
     roles.is(said, "n") || ((said == "none" || said == "presentation") && l.focused(i)) || said == "list"
 }
@@ -414,15 +456,22 @@ fn Look.can_be(l: Look, i: u64) -> str {
             "checkbox" => " menuitemcheckbox option switch ${if l.tree.has_attr(i, "aria-pressed") { "button " } else { "" }}"
             "radio" => " menuitemradio "
             "text" => " combobox searchbox spinbutton "
+            "search" => " combobox "
             "" => " combobox searchbox spinbutton "
             _ => " "
         }
         "select" => " menu "
         "textarea" => " "
         "label" => " "
+        "legend" => " "
+        "caption" => " "
         "summary" => " button "
         "details" => " "
         "main" => " "
+        "article" => " feed presentation none document application main region "
+        "fieldset" => " none presentation radiogroup group "
+        "header" => " group none presentation banner "
+        "footer" => " group none presentation contentinfo "
         "option" => " "
         "progress" => " "
         "iframe" => " application document img image none presentation "
@@ -454,15 +503,15 @@ fn Look.parts(l: Look, i: u64, mains: u64, mut places: Map<str, u64>, mut out: V
     let called = l.attr(i, "aria-label") != "" || l.attr(i, "aria-labelledby") != ""
     if called && (said == "none" || said == "presentation" || nobody && l.name_inside(i) == "") { out.push(Fault { rule: "aria-prohibited-attr", why: "${l.said(i)} can't have a name, as it's nothing in particular" }) }
     let landmark = among(role, ["main", "navigation", "complementary", "banner", "contentinfo", "region", "form", "search"])
-    if landmark {
+    if landmark && !l.closed[i] {
         let key = "$role ${l.told(i)}"
         if (places.get(key) ?? 0) == 1 { out.push(Fault { rule: "landmark-unique", why: "${l.said(i)} has the same name as another one, or both have none" }) }
         places.insert(key.clone(), (places.get(key) ?? 0) + 1)
     }
-    let wants = match if said == role { said } else { "" } { "list" => "listitem", "listbox" => "option group", "menu" => "menuitem menuitemcheckbox menuitemradio group", "menubar" => "menuitem menuitemcheckbox menuitemradio group", "tablist" => "tab", "tree" => "treeitem group", _ => "" }
-    if wants != "" && (l.tree.children(i).len() > 0 || l.tree.text_content(i).trim() != "") && !l.has_role(i, wants) { out.push(Fault { rule: "aria-required-children", why: "${l.said(i)} is a $role, so there has to be a ${wants.replace(" ", " or ")} in it" }) }
+    let wants = match if said == role { said } else { "" } { "list" => "listitem", "listbox" => "option group", "menu" => "menuitem menuitemcheckbox menuitemradio group", "menubar" => "menuitem menuitemcheckbox menuitemradio group", "tablist" => "tab", "tree" => "treeitem group", "grid" => "row rowgroup", _ => "" }
+    if wants != "" && l.attr(i, "aria-owns") == "" && !l.empty(i) && (!l.has_role(i, wants) || l.has_other(i, wants)) { out.push(Fault { rule: "aria-required-children", why: "${l.said(i)} is a $role, so there has to be a ${wants.replace(" ", " or ")} in it, and nothing else" }) }
     if role == "main" {
-        let u = l.around(i)
+        let u = if l.owner[i] != 0 { l.owner[i] } else { l.around(i) }
         while u != 0 && !among(l.role(u), ["main", "navigation", "complementary", "banner", "contentinfo", "region", "form", "search"]) { u = l.around(u) }
         if u != 0 { out.push(Fault { rule: "landmark-main-is-top-level", why: "${l.said(i)} is in ${l.said(u)}, and it should be around all of it" }) }
         if mains > 1 { out.push(Fault { rule: "landmark-no-duplicate-main", why: "there are $mains main parts" }) }
@@ -476,6 +525,17 @@ fn Look.has_role(l: Look, i: u64, wants: str) -> bool {
         let role = l.role(k)
         if role != "" && " $wants ".contains(" $role ") { return true }
         if (role == "" || role == "none" || role == "presentation") && l.has_role(k, wants) { return true }
+    }
+    false
+}
+
+/// Whether something is in here that is neither. A line between two is fine.
+fn Look.has_other(l: Look, i: u64, wants: str) -> bool {
+    for k in l.inside(i) {
+        if l.tag(k) == "" || l.seen[k] != .All { continue }
+        let role = l.role(k)
+        if role == "" || role == "none" || role == "presentation" { if l.has_other(k, wants) { return true } }
+        else if role != "separator" && !" $wants ".contains(" $role ") { return true }
     }
     false
 }
@@ -498,14 +558,14 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
     for i in 0..n {
         if l.tag(i) == "label" && l.name(i) != "" {
             let to = l.attr(i, "for")
-            if to == "" { labelled[i] = true } else if l.find(i, to) is .Some(k) { if among(l.tag(k), ["input", "select", "textarea", "button"]) { labelled[k] = true } }
+            if to == "" { labelled[i] = true } else if l.find(i, to) is .Some(k) { if l.seen[i] != .None && among(l.tag(k), ["input", "select", "textarea", "button"]) { labelled[k] = true } }
         }
     }
     for i in 1..n { let u = l.up[i]; if labelled[u] && l.tag(i) != "template" && !(l.tag(u) != "label" && among(l.tag(u), PRESSED)) { labelled[i] = true } }
     let heading: u64 = 0
     let mains: u64 = 0
     let places: Map<str, u64> = Map.new()
-    for i in 0..n { if l.tag(i) != "" && l.seen[i] == .All && l.role(i) == "main" { mains += 1 } }
+    for i in 0..n { if l.tag(i) != "" && l.seen[i] == .All && !l.closed[i] && l.role(i) == "main" { mains += 1 } }
     for i in 0..n {
         let tag = l.tag(i)
         if tag == "" { continue }
@@ -525,8 +585,8 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
         if tag == "summary" && l.own(i) == "" { out.push(Fault { rule: "summary-name", why: "${l.said(i)} has no name" }) }
         if (role == "presentation" || role == "none" || l.born(i) == "presentation") && !among(tag, ["div", "span"]) && !tag.contains("-") && (l.focused(i) || l.says_more(i)) { out.push(Fault { rule: "presentation-role-conflict", why: "${l.said(i)} says it's only there to look nice, but Tab goes there" }) }
         if tag == "img" {
-            let blank = (l.tree.attr(i, "alt") ?? "x") != "" && l.attr(i, "alt") == ""
-            if !nice && l.expects(i) && ((blank && l.attr(i, "aria-label") == "" && l.attr(i, "title") == "" && l.told(i) == "") || (!l.tree.has_attr(i, "alt") && l.told(i) == "")) { out.push(Fault { rule: "image-alt", why: "${l.said(i)} doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
+            let blank = l.tree.has_attr(i, "alt") && l.attr(i, "alt") == "" && l.tree.attr(i, "alt") != .Some("")
+            if l.expects(i) && (blank || (!nice && !l.tree.has_attr(i, "alt") && l.told(i) == "")) { out.push(Fault { rule: "image-alt", why: "${l.said(i)} doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
         }
         if tag == "svg" && role == "img" {
             let title = l.told(i)

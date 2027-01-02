@@ -17,6 +17,19 @@ fn notes(mut all: Map<str, Differs>, key: str, piece: str) {
     all.insert(key.clone(), d)
 }
 
+/// `label:2 list:1` as rules and how many elements break them. Of two that are alike axe only counts one, and it has three
+/// rules for two of the same name, by who has it.
+fn counts(text: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for one in text.split_whitespace() {
+        let (rule, n) = (one.split(":")[0].clone(), std.num.parse_u64(one.split(":")[1]) ?? 0)
+        if rule.starts_with("duplicate-id") { rule = "duplicate-id" }
+        if rule == "duplicate-id" || rule == "landmark-unique" || rule == "landmark-no-duplicate-main" { n = 1 }
+        out.insert(rule, n)
+    }
+    out
+}
+
 /// How many differences there are in the rules that we have.
 fn differs(site: str, axe: str, cases: str) -> u64 needs { Browser, std.sys.Fs, std.sys.Stdio } fails { Wrong } {
     let script = std.sys.Fs.read_text(axe) catch { _ => fail Wrong { why: "can't read $axe" } }
@@ -32,18 +45,21 @@ fn differs(site: str, axe: str, cases: str) -> u64 needs { Browser, std.sys.Fs, 
         let to = std.num.min(at + 100, lines.len())
         let list = ""
         for l in lines[at..to] { list.push("${l.split("\t")[0]},") }
-        let said = Browser.ask("(async()=>{const out=[];for(const h of [$list]){document.body.setHTMLUnsafe(h);const r=await axe.run(document,{rules:$NOT_OURS,resultTypes:['violations','incomplete']}),n=l=>l.map(v=>v.id).join(' ');out.push(n(r.violations)+'\\t'+n(r.incomplete))}return out.join('\\n')})()")?
+        let said = Browser.ask("(async()=>{const out=[];for(const h of [$list]){document.body.setHTMLUnsafe(h);const r=await axe.run(document,{rules:$NOT_OURS,resultTypes:['violations','incomplete']}),n=l=>l.map(v=>v.id+':'+v.nodes.length).join(' ');out.push(n(r.violations)+'\\t'+n(r.incomplete))}return out.join('\\n')})()")?
         let answers = said.split("\n")
         for i in at..to {
-            let (piece, mine) = (lines[i].split("\t")[0].clone(), " ${lines[i].split("\t")[1]} ")
-            // axe has three rules for two of the same name, by who has it.
-            let theirs = " ${answers[i - at].split("\t")[0]} ".replace(" duplicate-id-active ", " duplicate-id ").replace(" duplicate-id-aria ", " duplicate-id ")
+            let sides = lines[i].split("\t")
+            let piece = sides[0].clone()
+            let (mine, parts) = (counts(sides[1]), answers[i - at].split("\t"))
+            let theirs = counts(parts[0])
             // Where axe wants somebody to look, nobody is wrong.
-            let unsure = " ${answers[i - at].split("\t")[1]} "
-            for r in theirs.split_whitespace() {
-                if mine.contains(" $r ") { agreed += 1 } else if ours.contains(" $r ") { bad += 1; notes(mut all, "only axe    $r", piece) } else { notes(mut all, "not ours    $r", piece) }
+            let unsure = counts(parts[1])
+            for (r, n) in theirs.entries() {
+                if !ours.contains(" $r ") { notes(mut all, "not ours    $r", piece); continue }
+                let m = mine.get(r) ?? 0
+                if m == n { agreed += n } else if !unsure.contains(r) || m < n { bad += 1; notes(mut all, "we find ${if m < n { "fewer" } else { "more" }}    $r", piece) }
             }
-            for r in mine.split_whitespace() { if !theirs.contains(" $r ") && !unsure.contains(" $r ") { bad += 1; notes(mut all, "only we     $r", piece) } }
+            for (r, _) in mine.entries() { if !theirs.contains(r) && !unsure.contains(r) { bad += 1; notes(mut all, "only we     $r", piece) } }
         }
         at = to
     }
