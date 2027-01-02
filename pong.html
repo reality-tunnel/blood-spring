@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pong</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 29C10 23 2 17 2 10a7 7 0 0 1 14-2a7 7 0 0 1 14 2c0 7-8 13-14 19z' fill='%23d3121f'/></svg>">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:title" content="Pong">
+<meta property="og:description" content="Pong. In CSS. The ball, the other player and the score live in the style sheet.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://reality-tunnel.github.io/blood-spring/pong.html">
+<meta property="og:image" content="https://reality-tunnel.github.io/blood-spring/share-pong.jpg">
+<meta name="description" content="Pong. In CSS. The ball, the other player and the score live in the style sheet.">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+
+:root { color-scheme: dark; background: #140309; color: #f3e9d8; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif }
+body { margin: 0; display: grid; justify-items: center; align-content: center; min-height: 100svh; overflow: hidden }
+.sorry { display: none }
+@supports not (timeline-scope: --a) { form { display: none } .sorry { display: block } }
+
+
+form { display: grid; justify-items: center; gap: 14px } .field { position: relative; z-index: 1; user-select: none; -webkit-user-select: none }
+@property --points { syntax: '<integer>'; inherits: false; initial-value: 0 }
+@property --gone { syntax: '<integer>'; inherits: true; initial-value: 0 } @property --done { syntax: '<integer>'; inherits: true; initial-value: 0 }
+/* The numbers glide and not the transforms, which Chrome would start from an old place each time. */
+@property --lean { syntax: '<number>'; inherits: false; initial-value: 0 } @property --glide-x { syntax: '<number>'; inherits: false; initial-value: 0 } @property --glide-y { syntax: '<number>'; inherits: false; initial-value: 0 }
+/* The closer the end, the less it holds still. */
+.field { --gone: var(--broke); --done: var(--beat) } .court { position: relative; width: 720px; height: 420px; cursor: none; touch-action: none; --lean: var(--tilt); rotate: calc(var(--lean)*1deg); transition: --lean .12s linear; animation: shake .23s linear infinite }
+@keyframes shake { 0%, to { translate: 0 } 20% { translate: calc(var(--heat)*var(--heat)*5px) calc(var(--heat)*var(--heat)*-4px) } 45% { translate: calc(var(--heat)*var(--heat)*-6px) calc(var(--heat)*var(--heat)*2px) } 70% { translate: calc(var(--heat)*var(--heat)*2px) calc(var(--heat)*var(--heat)*5px) } }
+.table, .net, .shards { position: absolute; inset: 0 } .shards { overflow: clip; border-radius: 12px }
+.shards i { position: absolute; width: 72.600px; height: 70.600px; background: radial-gradient(closest-side, color-mix(in oklab, #3a0d16, #8f1a2c calc(var(--heat)*70%)), #22070d) 0 0/720px 420px }
+.net { left: 359px; width: 2px; background: repeating-linear-gradient(#f3e9d840 0 12px, #0000 12px 24px); inset: 0 auto 0 359px }
+.bat { position: absolute; left: 22px; top: -44px; width: 12px; height: 88px; border-radius: 6px; background: #ff5a36; transform: translateY(calc(var(--bat)*1px)) }
+.them { left: auto; right: 22px; background: #c9a99f; --glide-y: var(--cpu-new); transform: translateY(calc(var(--glide-y)*1px)); transition: --glide-y .1s linear }
+/* It is worked out ten times a second, and goes straight from one place to the next. */
+.ball { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; background: #fff3cf; box-shadow: 0 0 24px #ffb35c; --glide-x: var(--x-new); --glide-y: var(--y-new); transform: translate(calc(var(--glide-x)*1px), calc(var(--glide-y)*1px)); transition: --glide-x .1s linear, --glide-y .1s linear }
+.score { position: absolute; top: 18px; width: 120px; font: 72px/1 ui-serif, Georgia, serif; color: #f3e9d84d } .mine { --points: var(--us-new); counter-reset: points var(--points); right: 400px; text-align: right } .other { --points: var(--them-new); counter-reset: points var(--points); left: 400px } .score::before { content: counter(points) }
+/* One who plays it hard leaves a streak. */
+.ball::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #ff5a36; z-index: -1; transform: translate(calc(var(--vx-new)*-.7px), calc(var(--vy-new)*-.7px)); filter: blur(5px); opacity: .7 }
+.end { position: absolute; inset: 130px 0 auto; text-align: center; font: 84px/1 ui-serif, Georgia, serif; pointer-events: none }
+/* Falling: first it lets go, then it gets quicker and quicker. */
+@keyframes falls { to { translate: var(--dx) 1500px; rotate: var(--turn); visibility: hidden } }
+@container style(--gone: 1) {
+  .shards { overflow: visible } .court { cursor: auto }
+  .shards i { animation: falls 1.5s var(--late) cubic-bezier(.55, 0, .9, .5) both }
+  .net { --dx: -60px; --turn: 74deg; animation: falls 1.5s .5s cubic-bezier(.55, 0, .9, .5) both } .me { --dx: -90px; --turn: -200deg; animation: falls 1.4s .1s cubic-bezier(.5, 0, .9, .5) both } .them { --dx: 70px; --turn: 160deg; animation: falls 1.5s .9s cubic-bezier(.55, 0, .9, .5) both }
+  .mine { --dx: -40px; --turn: -60deg; animation: falls 1.5s .65s cubic-bezier(.55, 0, .9, .5) both } .other { --dx: 50px; --turn: 80deg; animation: falls 1.5s .8s cubic-bezier(.55, 0, .9, .5) both } .ball { --dx: 0px; --turn: 0deg; animation: falls 1.2s .2s cubic-bezier(.5, 0, .9, .5) both }
+  .lost { --dx: 30px; --turn: 24deg; transform-origin: 20% 50%; animation: falls 1.6s 2s cubic-bezier(.55, 0, .9, .5) both }
+}
+@container style(--done: 1) { .them { --dx: 90px; --turn: 300deg; animation: falls 1.5s .15s cubic-bezier(.5, 0, .9, .5) both } }
+.row { position: absolute; left: -40px; right: -40px; cursor: none } :root:not(:has([name=row]:checked)) .row { display: none }
+.beside { display: none } :root:has([name=row]:checked) .beside { display: block; position: fixed; inset: 0 }
+/* In the middle of the court, or a browser scrolls to where it believes them to be. */
+.field > input { position: absolute; left: 50%; top: 50%; margin: 0; opacity: 0; pointer-events: none }
+.start { position: absolute; inset: 0; display: grid; place-items: center; background: #14030999; cursor: pointer } :root:has([name=row]:checked) .start { display: none }
+.stop { border: 0; font: inherit; position: relative; z-index: 1 } .start b, .stop { background: #f3e9d8; color: #2a1a17; font-weight: 650; padding: 10px 24px; border-radius: 6px; cursor: pointer } .stop { visibility: hidden } :root:has([name=row]:checked) .stop { visibility: visible }
+.start b { font-size: 22px } .field:has(input:focus-visible) .court { outline: 3px solid #ff8d7a; outline-offset: 3px }
+@media (max-width: 760px) { .field { zoom: .48 } }
+.say { margin: 0; color: #c9a99f }
+
+@property --row{syntax:"<number>";inherits:true;initial-value:-1}
+@property --key{syntax:"<number>";inherits:true;initial-value:59.5}
+@property --bat{syntax:"<number>";inherits:false;initial-value:210}.me{--bat:var(--me);transition:--bat 262ms linear(0, -0.00364 0.2%, 0.02111 3%, 0.12404 7.4%, 0.62968 22%, 0.81686 29%, 0.94199 36%, 1.01786 43.8%, 1.04927 54.2%, 1.02038 74.6%, 1)}
+@property --tilt{syntax:"<number>";inherits:true;initial-value:0}@keyframes up-tilt{from{--tilt:30}to{--tilt:-30}}
+@property --heat{syntax:"<number>";inherits:true;initial-value:0}@keyframes up-heat{from{--heat:1}to{--heat:0}}
+@property --broke{syntax:"<number>";inherits:true;initial-value:0}@keyframes up-broke{from{--broke:1}to{--broke:0}}
+@property --beat{syntax:"<number>";inherits:true;initial-value:0}@keyframes up-beat{from{--beat:1}to{--beat:0}}
+.n1{timeline-scope:--tilt-box,--heat-box,--broke-box,--beat-box}.n1>*{animation:up-tilt linear both,up-heat linear both,up-broke linear both,up-beat linear both;animation-timeline:--tilt-box,--heat-box,--broke-box,--beat-box}
+.field:has(#k0:checked){--key:0}
+.field:has(#k1:checked){--key:1}
+.field:has(#k2:checked){--key:2}
+.field:has(#k3:checked){--key:3}
+.field:has(#k4:checked){--key:4}
+.field:has(#k5:checked){--key:5}
+.field:has(#k6:checked){--key:6}
+.field:has(#k7:checked){--key:7}
+.field:has(#k8:checked){--key:8}
+.field:has(#k9:checked){--key:9}
+.field:has(#k10:checked){--key:10}
+.field:has(#k11:checked){--key:11}
+.field:has(#k12:checked){--key:12}
+.field:has(#k13:checked){--key:13}
+.field:has(#k14:checked){--key:14}
+.field:has(#k15:checked){--key:15}
+.field:has(#k16:checked){--key:16}
+.field:has(#k17:checked){--key:17}
+.field:has(#k18:checked){--key:18}
+.field:has(#k19:checked){--key:19}
+.field:has(#k20:checked){--key:20}
+.field:has(#k21:checked){--key:21}
+.field:has(#k22:checked){--key:22}
+.field:has(#k23:checked){--key:23}
+.field:has(#k24:checked){--key:24}
+.field:has(#k25:checked){--key:25}
+.field:has(#k26:checked){--key:26}
+.field:has(#k27:checked){--key:27}
+.field:has(#k28:checked){--key:28}
+.field:has(#k29:checked){--key:29}
+.field:has(#k30:checked){--key:30}
+.field:has(#k31:checked){--key:31}
+.field:has(#k32:checked){--key:32}
+.field:has(#k33:checked){--key:33}
+.field:has(#k34:checked){--key:34}
+.field:has(#k35:checked){--key:35}
+.field:has(#k36:checked){--key:36}
+.field:has(#k37:checked){--key:37}
+.field:has(#k38:checked){--key:38}
+.field:has(#k39:checked){--key:39}
+.field:has(#k40:checked){--key:40}
+.field:has(#k41:checked){--key:41}
+.field:has(#k42:checked){--key:42}
+.field:has(#k43:checked){--key:43}
+.field:has(#k44:checked){--key:44}
+.field:has(#k45:checked){--key:45}
+.field:has(#k46:checked){--key:46}
+.field:has(#k47:checked){--key:47}
+.field:has(#k48:checked){--key:48}
+.field:has(#k49:checked){--key:49}
+.field:has(#k50:checked){--key:50}
+.field:has(#k51:checked){--key:51}
+.field:has(#k52:checked){--key:52}
+.field:has(#k53:checked){--key:53}
+.field:has(#k54:checked){--key:54}
+.field:has(#k55:checked){--key:55}
+.field:has(#k56:checked){--key:56}
+.field:has(#k57:checked){--key:57}
+.field:has(#k58:checked){--key:58}
+.field:has(#k59:checked){--key:59}
+.field:has(#k60:checked){--key:60}
+.field:has(#k61:checked){--key:61}
+.field:has(#k62:checked){--key:62}
+.field:has(#k63:checked){--key:63}
+.field:has(#k64:checked){--key:64}
+.field:has(#k65:checked){--key:65}
+.field:has(#k66:checked){--key:66}
+.field:has(#k67:checked){--key:67}
+.field:has(#k68:checked){--key:68}
+.field:has(#k69:checked){--key:69}
+.field:has(#k70:checked){--key:70}
+.field:has(#k71:checked){--key:71}
+.field:has(#k72:checked){--key:72}
+.field:has(#k73:checked){--key:73}
+.field:has(#k74:checked){--key:74}
+.field:has(#k75:checked){--key:75}
+.field:has(#k76:checked){--key:76}
+.field:has(#k77:checked){--key:77}
+.field:has(#k78:checked){--key:78}
+.field:has(#k79:checked){--key:79}
+.field:has(#k80:checked){--key:80}
+.field:has(#k81:checked){--key:81}
+.field:has(#k82:checked){--key:82}
+.field:has(#k83:checked){--key:83}
+.field:has(#k84:checked){--key:84}
+.field:has(#k85:checked){--key:85}
+.field:has(#k86:checked){--key:86}
+.field:has(#k87:checked){--key:87}
+.field:has(#k88:checked){--key:88}
+.field:has(#k89:checked){--key:89}
+.field:has(#k90:checked){--key:90}
+.field:has(#k91:checked){--key:91}
+.field:has(#k92:checked){--key:92}
+.field:has(#k93:checked){--key:93}
+.field:has(#k94:checked){--key:94}
+.field:has(#k95:checked){--key:95}
+.field:has(#k96:checked){--key:96}
+.field:has(#k97:checked){--key:97}
+.field:has(#k98:checked){--key:98}
+.field:has(#k99:checked){--key:99}
+.field:has(#k100:checked){--key:100}
+.field:has(#k101:checked){--key:101}
+.field:has(#k102:checked){--key:102}
+.field:has(#k103:checked){--key:103}
+.field:has(#k104:checked){--key:104}
+.field:has(#k105:checked){--key:105}
+.field:has(#k106:checked){--key:106}
+.field:has(#k107:checked){--key:107}
+.field:has(#k108:checked){--key:108}
+.field:has(#k109:checked){--key:109}
+.field:has(#k110:checked){--key:110}
+.field:has(#k111:checked){--key:111}
+.field:has(#k112:checked){--key:112}
+.field:has(#k113:checked){--key:113}
+.field:has(#k114:checked){--key:114}
+.field:has(#k115:checked){--key:115}
+.field:has(#k116:checked){--key:116}
+.field:has(#k117:checked){--key:117}
+.field:has(#k118:checked){--key:118}
+.field:has(#k119:checked){--key:119}
+.field:has(.r0:hover){--row:10}
+.field:has(.r1:hover){--row:30}
+.field:has(.r2:hover){--row:50}
+.field:has(.r3:hover){--row:70}
+.field:has(.r4:hover){--row:90}
+.field:has(.r5:hover){--row:110}
+.field:has(.r6:hover){--row:130}
+.field:has(.r7:hover){--row:150}
+.field:has(.r8:hover){--row:170}
+.field:has(.r9:hover){--row:190}
+.field:has(.r10:hover){--row:210}
+.field:has(.r11:hover){--row:230}
+.field:has(.r12:hover){--row:250}
+.field:has(.r13:hover){--row:270}
+.field:has(.r14:hover){--row:290}
+.field:has(.r15:hover){--row:310}
+.field:has(.r16:hover){--row:330}
+.field:has(.r17:hover){--row:350}
+.field:has(.r18:hover){--row:370}
+.field:has(.r19:hover){--row:390}
+.field:has(.r20:hover){--row:410}
+@property --rowwas{syntax:"<number>";inherits:true;initial-value:210}@property --rowwas-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-rowwas{from{--rowwas-up:420}to{--rowwas-up:-1}}
+@property --rowwas-new{syntax:"<number>";inherits:true;initial-value:210}@property --rowwas-new-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-rowwas-new{from{--rowwas-new-up:420}to{--rowwas-new-up:-1}}
+@property --keywas{syntax:"<number>";inherits:true;initial-value:59.5}@property --keywas-up{syntax:"<number>";inherits:true;initial-value:59.5}
+@keyframes up-keywas{from{--keywas-up:120}to{--keywas-up:0}}
+@property --keywas-new{syntax:"<number>";inherits:true;initial-value:59.5}@property --keywas-new-up{syntax:"<number>";inherits:true;initial-value:59.5}
+@keyframes up-keywas-new{from{--keywas-new-up:120}to{--keywas-new-up:0}}
+@property --bymouse{syntax:"<number>";inherits:true;initial-value:0}@property --bymouse-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-bymouse{from{--bymouse-up:1}to{--bymouse-up:0}}
+@property --bymouse-new{syntax:"<number>";inherits:true;initial-value:0}@property --bymouse-new-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-bymouse-new{from{--bymouse-new-up:1}to{--bymouse-new-up:0}}
+@property --mewas{syntax:"<number>";inherits:true;initial-value:210}@property --mewas-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-mewas{from{--mewas-up:420}to{--mewas-up:0}}
+@property --mewas-new{syntax:"<number>";inherits:true;initial-value:210}@property --mewas-new-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-mewas-new{from{--mewas-new-up:420}to{--mewas-new-up:0}}
+@property --x{syntax:"<number>";inherits:true;initial-value:360}@property --x-up{syntax:"<number>";inherits:true;initial-value:360}
+@keyframes up-x{from{--x-up:780}to{--x-up:-60}}
+@property --x-new{syntax:"<number>";inherits:true;initial-value:360}@property --x-new-up{syntax:"<number>";inherits:true;initial-value:360}
+@keyframes up-x-new{from{--x-new-up:780}to{--x-new-up:-60}}
+@property --y{syntax:"<number>";inherits:true;initial-value:210}@property --y-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-y{from{--y-up:420}to{--y-up:0}}
+@property --y-new{syntax:"<number>";inherits:true;initial-value:210}@property --y-new-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-y-new{from{--y-new-up:420}to{--y-new-up:0}}
+@property --vx{syntax:"<number>";inherits:true;initial-value:-22}@property --vx-up{syntax:"<number>";inherits:true;initial-value:-22}
+@keyframes up-vx{from{--vx-up:60}to{--vx-up:-60}}
+@property --vx-new{syntax:"<number>";inherits:true;initial-value:-22}@property --vx-new-up{syntax:"<number>";inherits:true;initial-value:-22}
+@keyframes up-vx-new{from{--vx-new-up:60}to{--vx-new-up:-60}}
+@property --vy{syntax:"<number>";inherits:true;initial-value:9}@property --vy-up{syntax:"<number>";inherits:true;initial-value:9}
+@keyframes up-vy{from{--vy-up:34}to{--vy-up:-34}}
+@property --vy-new{syntax:"<number>";inherits:true;initial-value:9}@property --vy-new-up{syntax:"<number>";inherits:true;initial-value:9}
+@keyframes up-vy-new{from{--vy-new-up:34}to{--vy-new-up:-34}}
+@property --cpu{syntax:"<number>";inherits:true;initial-value:210}@property --cpu-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-cpu{from{--cpu-up:376}to{--cpu-up:44}}
+@property --cpu-new{syntax:"<number>";inherits:true;initial-value:210}@property --cpu-new-up{syntax:"<number>";inherits:true;initial-value:210}
+@keyframes up-cpu-new{from{--cpu-new-up:376}to{--cpu-new-up:44}}
+@property --sway{syntax:"<number>";inherits:true;initial-value:0}@property --sway-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-sway{from{--sway-up:30}to{--sway-up:-30}}
+@property --sway-new{syntax:"<number>";inherits:true;initial-value:0}@property --sway-new-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-sway-new{from{--sway-new-up:30}to{--sway-new-up:-30}}
+@property --knock{syntax:"<number>";inherits:true;initial-value:0}@property --knock-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-knock{from{--knock-up:300}to{--knock-up:-300}}
+@property --knock-new{syntax:"<number>";inherits:true;initial-value:0}@property --knock-new-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-knock-new{from{--knock-new-up:300}to{--knock-new-up:-300}}
+@property --us{syntax:"<number>";inherits:true;initial-value:0}@property --us-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-us{from{--us-up:20}to{--us-up:0}}
+@property --us-new{syntax:"<number>";inherits:true;initial-value:0}@property --us-new-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-us-new{from{--us-new-up:20}to{--us-new-up:0}}
+@property --them{syntax:"<number>";inherits:true;initial-value:0}@property --them-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-them{from{--them-up:20}to{--them-up:0}}
+@property --them-new{syntax:"<number>";inherits:true;initial-value:0}@property --them-new-up{syntax:"<number>";inherits:true;initial-value:0}
+@keyframes up-them-new{from{--them-new-up:20}to{--them-new-up:0}}
+@property --point{syntax:"<number>";inherits:true;initial-value:0}
+@property --moved{syntax:"<number>";inherits:true;initial-value:0}
+@property --went{syntax:"<number>";inherits:true;initial-value:0}
+@property --far{syntax:"<number>";inherits:true;initial-value:0}
+@property --pressed{syntax:"<number>";inherits:true;initial-value:0}
+@property --mouse{syntax:"<number>";inherits:true;initial-value:0}
+@property --me{syntax:"<number>";inherits:true;initial-value:0}
+@property --ax{syntax:"<number>";inherits:true;initial-value:0}
+@property --ay{syntax:"<number>";inherits:true;initial-value:0}
+@property --edge{syntax:"<number>";inherits:true;initial-value:0}
+@property --by{syntax:"<number>";inherits:true;initial-value:0}
+@property --mine{syntax:"<number>";inherits:true;initial-value:0}
+@property --theirs{syntax:"<number>";inherits:true;initial-value:0}
+@property --out{syntax:"<number>";inherits:true;initial-value:0}
+@property --won{syntax:"<number>";inherits:true;initial-value:0}
+@property --over{syntax:"<number>";inherits:true;initial-value:0}
+@property --new{syntax:"<number>";inherits:true;initial-value:0}
+@property --hot{syntax:"<number>";inherits:true;initial-value:0}
+@property --m2{syntax:"<integer>";inherits:true;initial-value:0}@keyframes m2{0%{--m2:1}50%{--m2:2}}
+:root:has([name=row]:checked) .m2{animation:m2 0.1s steps(1) .1s infinite}
+.m2-scope{timeline-scope:--rowwas-box,--rowwas-new-box,--keywas-box,--keywas-new-box,--bymouse-box,--bymouse-new-box,--mewas-box,--mewas-new-box,--x-box,--x-new-box,--y-box,--y-new-box,--vx-box,--vx-new-box,--vy-box,--vy-new-box,--cpu-box,--cpu-new-box,--sway-box,--sway-new-box,--knock-box,--knock-new-box,--us-box,--us-new-box,--them-box,--them-new-box}
+.m2-up{animation:up-rowwas linear both,up-rowwas-new linear both,up-keywas linear both,up-keywas-new linear both,up-bymouse linear both,up-bymouse-new linear both,up-mewas linear both,up-mewas-new linear both,up-x linear both,up-x-new linear both,up-y linear both,up-y-new linear both,up-vx linear both,up-vx-new linear both,up-vy linear both,up-vy-new linear both,up-cpu linear both,up-cpu-new linear both,up-sway linear both,up-sway-new linear both,up-knock linear both,up-knock-new linear both,up-us linear both,up-us-new linear both,up-them linear both,up-them-new linear both;animation-timeline:--rowwas-box,--rowwas-new-box,--keywas-box,--keywas-new-box,--bymouse-box,--bymouse-new-box,--mewas-box,--mewas-new-box,--x-box,--x-new-box,--y-box,--y-new-box,--vx-box,--vx-new-box,--vy-box,--vy-new-box,--cpu-box,--cpu-new-box,--sway-box,--sway-new-box,--knock-box,--knock-new-box,--us-box,--us-new-box,--them-box,--them-new-box}
+.m2-old{--rowwas:var(--rowwas-up);--keywas:var(--keywas-up);--bymouse:var(--bymouse-up);--mewas:var(--mewas-up);--x:var(--x-up);--y:var(--y-up);--vx:var(--vx-up);--vy:var(--vy-up);--cpu:var(--cpu-up);--sway:var(--sway-up);--knock:var(--knock-up);--us:var(--us-up);--them:var(--them-up)}
+@container style(--m2:0){.m2-old{--rowwas:210;--keywas:59.5;--bymouse:0;--mewas:210;--x:360;--y:210;--vx:-22;--vy:9;--cpu:210;--sway:0;--knock:0;--us:0;--them:0}}
+.m2-new{--rowwas-new:var(--rowwas-new-up);--keywas-new:var(--keywas-new-up);--bymouse-new:var(--bymouse-new-up);--mewas-new:var(--mewas-new-up);--x-new:var(--x-new-up);--y-new:var(--y-new-up);--vx-new:var(--vx-new-up);--vy-new:var(--vy-new-up);--cpu-new:var(--cpu-new-up);--sway-new:var(--sway-new-up);--knock-new:var(--knock-new-up);--us-new:var(--us-new-up);--them-new:var(--them-new-up)}
+@container style(--m2:0){.m2-new{--rowwas-new:210;--keywas-new:59.5;--bymouse-new:0;--mewas-new:210;--x-new:360;--y-new:210;--vx-new:-22;--vy-new:9;--cpu-new:210;--sway-new:0;--knock-new:0;--us-new:0;--them-new:0}}
+@container style(--m2:1){.m2-old{--rowwas:var(--rowwas-new-up);--keywas:var(--keywas-new-up);--bymouse:var(--bymouse-new-up);--mewas:var(--mewas-new-up);--x:var(--x-new-up);--y:var(--y-new-up);--vx:var(--vx-new-up);--vy:var(--vy-new-up);--cpu:var(--cpu-new-up);--sway:var(--sway-new-up);--knock:var(--knock-new-up);--us:var(--us-new-up);--them:var(--them-new-up)}}
+.m2-steps{--point:calc(clamp(0,((var(--row)) - (-.5))*100000,1));--moved:calc(var(--point)*clamp(0,((max(var(--row) - var(--rowwas),var(--rowwas) - var(--row))) - (.5))*100000,1));--went:calc(var(--key) - var(--keywas));--far:calc(max(var(--went),-1*var(--went)));--pressed:calc(clamp(0,((var(--far)) - (.25))*100000,1)*clamp(0,((6.5) - (var(--far)))*100000,1)*(1 - clamp(0,((mod(var(--key),1)) - (.25))*100000,1)*clamp(0,((var(--far)) - (.75))*100000,1)));--mouse:calc(max(var(--moved),var(--bymouse)*(1 - var(--pressed))));--me:calc(clamp(10,var(--mouse)*(var(--point)*var(--row) + (1 - var(--point))*var(--rowwas)) + (1 - var(--mouse))*(var(--mewas) + var(--pressed)*var(--went)*20),410));--ax:calc(var(--x) + var(--vx));--ay:calc(var(--y) + var(--vy));--edge:calc(max(clamp(0,((8) - (var(--ay)))*100000,1),clamp(0,((var(--ay)) - (412))*100000,1)));--by:calc(clamp(8,var(--ay),412));--mine:calc(clamp(0,((var(--x)) - (41.9))*100000,1)*clamp(0,((42) - (var(--ax)))*100000,1)*clamp(0,((52) - (max(var(--by) - var(--me),var(--me) - var(--by))))*100000,1));--theirs:calc(clamp(0,((678.1) - (var(--x)))*100000,1)*clamp(0,((var(--ax)) - (678))*100000,1)*clamp(0,((52) - (max(var(--by) - var(--cpu),var(--cpu) - var(--by))))*100000,1));--out:calc(clamp(0,((-10) - (var(--ax)))*100000,1));--won:calc(clamp(0,((var(--ax)) - (730))*100000,1));--over:calc(max(clamp(0,((var(--us)) - (2.5))*100000,1),clamp(0,((var(--them)) - (2.5))*100000,1)));--new:calc(max(var(--out),var(--won)));--hot:calc(min(1,(var(--us) + var(--them) + max(var(--us),var(--them)))/6))}
+@container style(--m2:2){.m2-new{--rowwas-new:clamp(-1,calc(var(--point)*var(--row) + (1 - var(--point))*var(--rowwas)),420);--keywas-new:clamp(0,var(--key),120);--bymouse-new:clamp(0,var(--mouse),1);--mewas-new:clamp(0,var(--me),420);--x-new:clamp(-60,calc((1 - var(--new))*(var(--mine)*42 + var(--theirs)*678 + (1 - var(--mine) - var(--theirs))*var(--ax)) + var(--new)*360),780);--y-new:clamp(0,calc((1 - var(--new))*var(--by) + var(--new)*210),420);--vx-new:clamp(-60,calc((1 - var(--over))*((1 - var(--new))*var(--vx)*(1 - (2.05 + .09*var(--hot))*max(var(--mine),var(--theirs))) + (var(--won) - var(--out))*(22 + 13*var(--hot)))),60);--vy-new:clamp(-34,calc((1 - var(--over))*((1 - var(--new))*(var(--vy)*(1 - 2*var(--edge)) + var(--mine)*(var(--by) - var(--me))*.32 + var(--theirs)*(var(--by) - var(--cpu))*.32) + var(--new)*(mod(var(--us)*7 + var(--them)*5,11) - 5)*2)),34);--cpu-new:clamp(44,calc(var(--cpu) + clamp(-13,(clamp(0,((var(--vx)) - (0))*100000,1)*var(--y) + (1 - clamp(0,((var(--vx)) - (0))*100000,1))*210 - var(--cpu))*.5,13)),376);--sway-new:clamp(-30,calc(var(--sway)*0.79654 + var(--knock)*0.08147),30);--knock-new:clamp(-300,calc(var(--sway)*-3.74748 + var(--knock)*0.58472 + (var(--mine) - var(--theirs))*(3 + 46*var(--hot)) + (var(--won) - var(--out))*(12 + 90*var(--hot))),300);--us-new:clamp(0,calc(var(--us) + var(--won)),20);--them-new:clamp(0,calc(var(--them) + var(--out)),20)}}
+.m2-box{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.m2-box u{position:absolute;left:0;width:1px;height:0}
+.m2-rowwas{top:calc((var(--rowwas) - -1)*9.501188px + .0078px);view-timeline:--rowwas-box block}
+.m2-rowwas-new{top:calc((var(--rowwas-new) - -1)*9.501188px + .0078px);view-timeline:--rowwas-new-box block}
+.m2-keywas{top:calc((var(--keywas) - 0)*33.333333px + .0078px);view-timeline:--keywas-box block}
+.m2-keywas-new{top:calc((var(--keywas-new) - 0)*33.333333px + .0078px);view-timeline:--keywas-new-box block}
+.m2-bymouse{top:calc((var(--bymouse) - 0)*4000px + .0078px);view-timeline:--bymouse-box block}
+.m2-bymouse-new{top:calc((var(--bymouse-new) - 0)*4000px + .0078px);view-timeline:--bymouse-new-box block}
+.m2-mewas{top:calc((var(--mewas) - 0)*9.52381px + .0078px);view-timeline:--mewas-box block}
+.m2-mewas-new{top:calc((var(--mewas-new) - 0)*9.52381px + .0078px);view-timeline:--mewas-new-box block}
+.m2-x{top:calc((var(--x) - -60)*4.761905px + .0078px);view-timeline:--x-box block}
+.m2-x-new{top:calc((var(--x-new) - -60)*4.761905px + .0078px);view-timeline:--x-new-box block}
+.m2-y{top:calc((var(--y) - 0)*9.52381px + .0078px);view-timeline:--y-box block}
+.m2-y-new{top:calc((var(--y-new) - 0)*9.52381px + .0078px);view-timeline:--y-new-box block}
+.m2-vx{top:calc((var(--vx) - -60)*33.333333px + .0078px);view-timeline:--vx-box block}
+.m2-vx-new{top:calc((var(--vx-new) - -60)*33.333333px + .0078px);view-timeline:--vx-new-box block}
+.m2-vy{top:calc((var(--vy) - -34)*58.823529px + .0078px);view-timeline:--vy-box block}
+.m2-vy-new{top:calc((var(--vy-new) - -34)*58.823529px + .0078px);view-timeline:--vy-new-box block}
+.m2-cpu{top:calc((var(--cpu) - 44)*12.048193px + .0078px);view-timeline:--cpu-box block}
+.m2-cpu-new{top:calc((var(--cpu-new) - 44)*12.048193px + .0078px);view-timeline:--cpu-new-box block}
+.m2-sway{top:calc((var(--sway) - -30)*66.666667px + .0078px);view-timeline:--sway-box block}
+.m2-sway-new{top:calc((var(--sway-new) - -30)*66.666667px + .0078px);view-timeline:--sway-new-box block}
+.m2-knock{top:calc((var(--knock) - -300)*6.666667px + .0078px);view-timeline:--knock-box block}
+.m2-knock-new{top:calc((var(--knock-new) - -300)*6.666667px + .0078px);view-timeline:--knock-new-box block}
+.m2-us{top:calc((var(--us) - 0)*200px + .0078px);view-timeline:--us-box block}
+.m2-us-new{top:calc((var(--us-new) - 0)*200px + .0078px);view-timeline:--us-new-box block}
+.m2-them{top:calc((var(--them) - 0)*200px + .0078px);view-timeline:--them-box block}
+.m2-them-new{top:calc((var(--them-new) - 0)*200px + .0078px);view-timeline:--them-new-box block}
+.won{opacity:calc(clamp(0,((var(--us-new)) - (2.5))*100000,1))}.lost{opacity:calc(clamp(0,((var(--them-new)) - (2.5))*100000,1))}
+.tells{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}
+.tells-tilt{top:calc((clamp(-30,var(--sway-new),30) - -30)*66.666667px + .0078px);view-timeline:--tilt-box block}
+.tells{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}
+.tells-heat{top:calc((clamp(0,min(1,(var(--us-new) + var(--them-new) + max(var(--us-new),var(--them-new)))/6),1) - 0)*4000px + .0078px);view-timeline:--heat-box block}
+.tells{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}
+.tells-broke{top:calc((clamp(0,clamp(0,((var(--them-new)) - (2.5))*100000,1),1) - 0)*4000px + .0078px);view-timeline:--broke-box block}
+.tells{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}
+.tells-beat{top:calc((clamp(0,clamp(0,((var(--us-new)) - (2.5))*100000,1),1) - 0)*4000px + .0078px);view-timeline:--beat-box block}
+.tells{position:absolute;left:0;top:0;width:9px;height:4000px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}
+.tells-lost-pong{top:calc((clamp(0,clamp(0,((var(--them-new)) - (2.5))*100000,1),1) - 0)*4000px + .0078px);view-timeline:--lost-pong-box block}
+</style>
+<form id="pong"><div class=n1><div class="field"><input type=radio name=row id=k0 tabindex=0 aria-label=Bat><input type=radio name=row id=k1 tabindex=0 aria-label=Bat><input type=radio name=row id=k2 tabindex=0 aria-label=Bat><input type=radio name=row id=k3 tabindex=0 aria-label=Bat><input type=radio name=row id=k4 tabindex=0 aria-label=Bat><input type=radio name=row id=k5 tabindex=0 aria-label=Bat><input type=radio name=row id=k6 tabindex=0 aria-label=Bat><input type=radio name=row id=k7 tabindex=0 aria-label=Bat><input type=radio name=row id=k8 tabindex=0 aria-label=Bat><input type=radio name=row id=k9 tabindex=0 aria-label=Bat><input type=radio name=row id=k10 tabindex=0 aria-label=Bat><input type=radio name=row id=k11 tabindex=0 aria-label=Bat><input type=radio name=row id=k12 tabindex=0 aria-label=Bat><input type=radio name=row id=k13 tabindex=0 aria-label=Bat><input type=radio name=row id=k14 tabindex=0 aria-label=Bat><input type=radio name=row id=k15 tabindex=0 aria-label=Bat><input type=radio name=row id=k16 tabindex=0 aria-label=Bat><input type=radio name=row id=k17 tabindex=0 aria-label=Bat><input type=radio name=row id=k18 tabindex=0 aria-label=Bat><input type=radio name=row id=k19 tabindex=0 aria-label=Bat><input type=radio name=row id=k20 tabindex=0 aria-label=Bat><input type=radio name=row id=k21 tabindex=0 aria-label=Bat><input type=radio name=row id=k22 tabindex=0 aria-label=Bat><input type=radio name=row id=k23 tabindex=0 aria-label=Bat><input type=radio name=row id=k24 tabindex=0 aria-label=Bat><input type=radio name=row id=k25 tabindex=0 aria-label=Bat><input type=radio name=row id=k26 tabindex=0 aria-label=Bat><input type=radio name=row id=k27 tabindex=0 aria-label=Bat><input type=radio name=row id=k28 tabindex=0 aria-label=Bat><input type=radio name=row id=k29 tabindex=0 aria-label=Bat><input type=radio name=row id=k30 tabindex=0 aria-label=Bat><input type=radio name=row id=k31 tabindex=0 aria-label=Bat><input type=radio name=row id=k32 tabindex=0 aria-label=Bat><input type=radio name=row id=k33 tabindex=0 aria-label=Bat><input type=radio name=row id=k34 tabindex=0 aria-label=Bat><input type=radio name=row id=k35 tabindex=0 aria-label=Bat><input type=radio name=row id=k36 tabindex=0 aria-label=Bat><input type=radio name=row id=k37 tabindex=0 aria-label=Bat><input type=radio name=row id=k38 tabindex=0 aria-label=Bat><input type=radio name=row id=k39 tabindex=0 aria-label=Bat><input type=radio name=row id=k40 tabindex=0 aria-label=Bat><input type=radio name=row id=k41 tabindex=0 aria-label=Bat><input type=radio name=row id=k42 tabindex=0 aria-label=Bat><input type=radio name=row id=k43 tabindex=0 aria-label=Bat><input type=radio name=row id=k44 tabindex=0 aria-label=Bat><input type=radio name=row id=k45 tabindex=0 aria-label=Bat><input type=radio name=row id=k46 tabindex=0 aria-label=Bat><input type=radio name=row id=k47 tabindex=0 aria-label=Bat><input type=radio name=row id=k48 tabindex=0 aria-label=Bat><input type=radio name=row id=k49 tabindex=0 aria-label=Bat><input type=radio name=row id=k50 tabindex=0 aria-label=Bat><input type=radio name=row id=k51 tabindex=0 aria-label=Bat><input type=radio name=row id=k52 tabindex=0 aria-label=Bat><input type=radio name=row id=k53 tabindex=0 aria-label=Bat><input type=radio name=row id=k54 tabindex=0 aria-label=Bat><input type=radio name=row id=k55 tabindex=0 aria-label=Bat><input type=radio name=row id=k56 tabindex=0 aria-label=Bat><input type=radio name=row id=k57 tabindex=0 aria-label=Bat><input type=radio name=row id=k58 tabindex=0 aria-label=Bat><input type=radio name=row id=k59 tabindex=0 aria-label=Bat><input type=radio name=row id=hand tabindex=0 aria-label=Bat><input type=radio name=row id=k60 tabindex=0 aria-label=Bat><input type=radio name=row id=k61 tabindex=0 aria-label=Bat><input type=radio name=row id=k62 tabindex=0 aria-label=Bat><input type=radio name=row id=k63 tabindex=0 aria-label=Bat><input type=radio name=row id=k64 tabindex=0 aria-label=Bat><input type=radio name=row id=k65 tabindex=0 aria-label=Bat><input type=radio name=row id=k66 tabindex=0 aria-label=Bat><input type=radio name=row id=k67 tabindex=0 aria-label=Bat><input type=radio name=row id=k68 tabindex=0 aria-label=Bat><input type=radio name=row id=k69 tabindex=0 aria-label=Bat><input type=radio name=row id=k70 tabindex=0 aria-label=Bat><input type=radio name=row id=k71 tabindex=0 aria-label=Bat><input type=radio name=row id=k72 tabindex=0 aria-label=Bat><input type=radio name=row id=k73 tabindex=0 aria-label=Bat><input type=radio name=row id=k74 tabindex=0 aria-label=Bat><input type=radio name=row id=k75 tabindex=0 aria-label=Bat><input type=radio name=row id=k76 tabindex=0 aria-label=Bat><input type=radio name=row id=k77 tabindex=0 aria-label=Bat><input type=radio name=row id=k78 tabindex=0 aria-label=Bat><input type=radio name=row id=k79 tabindex=0 aria-label=Bat><input type=radio name=row id=k80 tabindex=0 aria-label=Bat><input type=radio name=row id=k81 tabindex=0 aria-label=Bat><input type=radio name=row id=k82 tabindex=0 aria-label=Bat><input type=radio name=row id=k83 tabindex=0 aria-label=Bat><input type=radio name=row id=k84 tabindex=0 aria-label=Bat><input type=radio name=row id=k85 tabindex=0 aria-label=Bat><input type=radio name=row id=k86 tabindex=0 aria-label=Bat><input type=radio name=row id=k87 tabindex=0 aria-label=Bat><input type=radio name=row id=k88 tabindex=0 aria-label=Bat><input type=radio name=row id=k89 tabindex=0 aria-label=Bat><input type=radio name=row id=k90 tabindex=0 aria-label=Bat><input type=radio name=row id=k91 tabindex=0 aria-label=Bat><input type=radio name=row id=k92 tabindex=0 aria-label=Bat><input type=radio name=row id=k93 tabindex=0 aria-label=Bat><input type=radio name=row id=k94 tabindex=0 aria-label=Bat><input type=radio name=row id=k95 tabindex=0 aria-label=Bat><input type=radio name=row id=k96 tabindex=0 aria-label=Bat><input type=radio name=row id=k97 tabindex=0 aria-label=Bat><input type=radio name=row id=k98 tabindex=0 aria-label=Bat><input type=radio name=row id=k99 tabindex=0 aria-label=Bat><input type=radio name=row id=k100 tabindex=0 aria-label=Bat><input type=radio name=row id=k101 tabindex=0 aria-label=Bat><input type=radio name=row id=k102 tabindex=0 aria-label=Bat><input type=radio name=row id=k103 tabindex=0 aria-label=Bat><input type=radio name=row id=k104 tabindex=0 aria-label=Bat><input type=radio name=row id=k105 tabindex=0 aria-label=Bat><input type=radio name=row id=k106 tabindex=0 aria-label=Bat><input type=radio name=row id=k107 tabindex=0 aria-label=Bat><input type=radio name=row id=k108 tabindex=0 aria-label=Bat><input type=radio name=row id=k109 tabindex=0 aria-label=Bat><input type=radio name=row id=k110 tabindex=0 aria-label=Bat><input type=radio name=row id=k111 tabindex=0 aria-label=Bat><input type=radio name=row id=k112 tabindex=0 aria-label=Bat><input type=radio name=row id=k113 tabindex=0 aria-label=Bat><input type=radio name=row id=k114 tabindex=0 aria-label=Bat><input type=radio name=row id=k115 tabindex=0 aria-label=Bat><input type=radio name=row id=k116 tabindex=0 aria-label=Bat><input type=radio name=row id=k117 tabindex=0 aria-label=Bat><input type=radio name=row id=k118 tabindex=0 aria-label=Bat><input type=radio name=row id=k119 tabindex=0 aria-label=Bat><div class=court><div class=shards><i style="left:0px;top:0px;background-position:0px 0px;--late:0.7s;--dx:21.7px;--turn:-256.4deg"></i><i style="left:72px;top:0px;background-position:-72px 0px;--late:0.6s;--dx:117px;--turn:7.1deg"></i><i style="left:144px;top:0px;background-position:-144px 0px;--late:0.7s;--dx:-155.4px;--turn:-232.5deg"></i><i style="left:216px;top:0px;background-position:-216px 0px;--late:0.9s;--dx:126.5px;--turn:280.9deg"></i><i style="left:288px;top:0px;background-position:-288px 0px;--late:0.9s;--dx:73.4px;--turn:-28.7deg"></i><i style="left:360px;top:0px;background-position:-360px 0px;--late:0.7s;--dx:151px;--turn:240.4deg"></i><i style="left:432px;top:0px;background-position:-432px 0px;--late:0.8s;--dx:174.6px;--turn:-241.9deg"></i><i style="left:504px;top:0px;background-position:-504px 0px;--late:1s;--dx:-31.8px;--turn:-195.5deg"></i><i style="left:576px;top:0px;background-position:-576px 0px;--late:1.3s;--dx:117.5px;--turn:133.6deg"></i><i style="left:648px;top:0px;background-position:-648px 0px;--late:1.2s;--dx:93.8px;--turn:-318.9deg"></i><i style="left:0px;top:70px;background-position:0px -70px;--late:0.6s;--dx:-165.1px;--turn:-138.4deg"></i><i style="left:72px;top:70px;background-position:-72px -70px;--late:0.6s;--dx:43.6px;--turn:306.7deg"></i><i style="left:144px;top:70px;background-position:-144px -70px;--late:0.4s;--dx:-122px;--turn:-280.5deg"></i><i style="left:216px;top:70px;background-position:-216px -70px;--late:0.6s;--dx:175.6px;--turn:-50deg"></i><i style="left:288px;top:70px;background-position:-288px -70px;--late:0.6s;--dx:128.7px;--turn:-142.5deg"></i><i style="left:360px;top:70px;background-position:-360px -70px;--late:0.9s;--dx:-55.4px;--turn:-319.6deg"></i><i style="left:432px;top:70px;background-position:-432px -70px;--late:0.9s;--dx:19.4px;--turn:-149deg"></i><i style="left:504px;top:70px;background-position:-504px -70px;--late:0.9s;--dx:-337.1px;--turn:113.9deg"></i><i style="left:576px;top:70px;background-position:-576px -70px;--late:1s;--dx:-52.8px;--turn:-318.9deg"></i><i style="left:648px;top:70px;background-position:-648px -70px;--late:1s;--dx:-68.7px;--turn:-42.6deg"></i><i style="left:0px;top:140px;background-position:0px -140px;--late:0.5s;--dx:5.7px;--turn:-293.5deg"></i><i style="left:72px;top:140px;background-position:-72px -140px;--late:0.5s;--dx:-53.6px;--turn:280deg"></i><i style="left:144px;top:140px;background-position:-144px -140px;--late:0.4s;--dx:-249.5px;--turn:-64deg"></i><i style="left:216px;top:140px;background-position:-216px -140px;--late:0.6s;--dx:118.8px;--turn:-92.6deg"></i><i style="left:288px;top:140px;background-position:-288px -140px;--late:0.5s;--dx:62.9px;--turn:265.1deg"></i><i style="left:360px;top:140px;background-position:-360px -140px;--late:0.6s;--dx:80.8px;--turn:-80.8deg"></i><i style="left:432px;top:140px;background-position:-432px -140px;--late:0.9s;--dx:78.4px;--turn:-95.1deg"></i><i style="left:504px;top:140px;background-position:-504px -140px;--late:0.7s;--dx:-31.5px;--turn:257.7deg"></i><i style="left:576px;top:140px;background-position:-576px -140px;--late:0.8s;--dx:-22.7px;--turn:-74.3deg"></i><i style="left:648px;top:140px;background-position:-648px -140px;--late:1.2s;--dx:-477px;--turn:-7.9deg"></i><i style="left:0px;top:210px;background-position:0px -210px;--late:0.3s;--dx:-112.6px;--turn:295.6deg"></i><i style="left:72px;top:210px;background-position:-72px -210px;--late:0s;--dx:-125.8px;--turn:74.2deg"></i><i style="left:144px;top:210px;background-position:-144px -210px;--late:0.3s;--dx:232.3px;--turn:121.7deg"></i><i style="left:216px;top:210px;background-position:-216px -210px;--late:0.5s;--dx:103.8px;--turn:225.3deg"></i><i style="left:288px;top:210px;background-position:-288px -210px;--late:0.6s;--dx:27.8px;--turn:157.6deg"></i><i style="left:360px;top:210px;background-position:-360px -210px;--late:0.8s;--dx:-106.7px;--turn:-312.7deg"></i><i style="left:432px;top:210px;background-position:-432px -210px;--late:0.7s;--dx:-27px;--turn:-296.8deg"></i><i style="left:504px;top:210px;background-position:-504px -210px;--late:0.8s;--dx:48.1px;--turn:34.1deg"></i><i style="left:576px;top:210px;background-position:-576px -210px;--late:0.9s;--dx:92.2px;--turn:154.6deg"></i><i style="left:648px;top:210px;background-position:-648px -210px;--late:1.1s;--dx:-34.3px;--turn:-80.8deg"></i><i style="left:0px;top:280px;background-position:0px -280px;--late:0.3s;--dx:69.7px;--turn:-200.5deg"></i><i style="left:72px;top:280px;background-position:-72px -280px;--late:0.5s;--dx:131.6px;--turn:-197deg"></i><i style="left:144px;top:280px;background-position:-144px -280px;--late:0.5s;--dx:-45.5px;--turn:7.8deg"></i><i style="left:216px;top:280px;background-position:-216px -280px;--late:0.5s;--dx:-58.5px;--turn:197deg"></i><i style="left:288px;top:280px;background-position:-288px -280px;--late:0.6s;--dx:-249px;--turn:-171.9deg"></i><i style="left:360px;top:280px;background-position:-360px -280px;--late:0.7s;--dx:119.4px;--turn:263.2deg"></i><i style="left:432px;top:280px;background-position:-432px -280px;--late:0.9s;--dx:-109.8px;--turn:-293.3deg"></i><i style="left:504px;top:280px;background-position:-504px -280px;--late:1s;--dx:-151.8px;--turn:94.4deg"></i><i style="left:576px;top:280px;background-position:-576px -280px;--late:0.9s;--dx:68.3px;--turn:222.7deg"></i><i style="left:648px;top:280px;background-position:-648px -280px;--late:1.1s;--dx:-73.1px;--turn:-167.6deg"></i><i style="left:0px;top:350px;background-position:0px -350px;--late:0.6s;--dx:-313.4px;--turn:229.7deg"></i><i style="left:72px;top:350px;background-position:-72px -350px;--late:0.6s;--dx:164.3px;--turn:237.6deg"></i><i style="left:144px;top:350px;background-position:-144px -350px;--late:0.5s;--dx:-34.8px;--turn:-209.1deg"></i><i style="left:216px;top:350px;background-position:-216px -350px;--late:0.7s;--dx:96px;--turn:-90.6deg"></i><i style="left:288px;top:350px;background-position:-288px -350px;--late:0.8s;--dx:63.8px;--turn:-39.2deg"></i><i style="left:360px;top:350px;background-position:-360px -350px;--late:0.8s;--dx:67.6px;--turn:-165.4deg"></i><i style="left:432px;top:350px;background-position:-432px -350px;--late:0.9s;--dx:-201.2px;--turn:313.4deg"></i><i style="left:504px;top:350px;background-position:-504px -350px;--late:0.9s;--dx:199.2px;--turn:65.8deg"></i><i style="left:576px;top:350px;background-position:-576px -350px;--late:1.1s;--dx:-62.5px;--turn:211.1deg"></i><i style="left:648px;top:350px;background-position:-648px -350px;--late:1.2s;--dx:-30.3px;--turn:222.3deg"></i></div><div class="table"><div class=m2><div class=m2-scope><div class=m2-up><div class=m2-old><div class=m2-steps><div class=m2-new><div class=m2-box><u class=m2-rowwas></u><u class=m2-rowwas-new></u><u class=m2-keywas></u><u class=m2-keywas-new></u><u class=m2-bymouse></u><u class=m2-bymouse-new></u><u class=m2-mewas></u><u class=m2-mewas-new></u><u class=m2-x></u><u class=m2-x-new></u><u class=m2-y></u><u class=m2-y-new></u><u class=m2-vx></u><u class=m2-vx-new></u><u class=m2-vy></u><u class=m2-vy-new></u><u class=m2-cpu></u><u class=m2-cpu-new></u><u class=m2-sway></u><u class=m2-sway-new></u><u class=m2-knock></u><u class=m2-knock-new></u><u class=m2-us></u><u class=m2-us-new></u><u class=m2-them></u><u class=m2-them-new></u></div><div class=net></div><div class="score mine"></div><div class="score other"></div><div class="bat them"></div><div class="bat me"></div><div class=ball></div><div class="end won">You win</div><div class="end lost">You lose</div><div class=tells><u class=tells-tilt></u></div><div class=tells><u class=tells-heat></u></div><div class=tells><u class=tells-broke></u></div><div class=tells><u class=tells-beat></u></div><div class=tells><u class=tells-lost-pong></u></div></div></div></div></div></div></div></div><label for=hand class=start><b>Play</b></label></div><label for=hand class="row r0" style="top:-60px;height:80px"></label><label for=hand class="row r1" style="top:20px;height:20px"></label><label for=hand class="row r2" style="top:40px;height:20px"></label><label for=hand class="row r3" style="top:60px;height:20px"></label><label for=hand class="row r4" style="top:80px;height:20px"></label><label for=hand class="row r5" style="top:100px;height:20px"></label><label for=hand class="row r6" style="top:120px;height:20px"></label><label for=hand class="row r7" style="top:140px;height:20px"></label><label for=hand class="row r8" style="top:160px;height:20px"></label><label for=hand class="row r9" style="top:180px;height:20px"></label><label for=hand class="row r10" style="top:200px;height:20px"></label><label for=hand class="row r11" style="top:220px;height:20px"></label><label for=hand class="row r12" style="top:240px;height:20px"></label><label for=hand class="row r13" style="top:260px;height:20px"></label><label for=hand class="row r14" style="top:280px;height:20px"></label><label for=hand class="row r15" style="top:300px;height:20px"></label><label for=hand class="row r16" style="top:320px;height:20px"></label><label for=hand class="row r17" style="top:340px;height:20px"></label><label for=hand class="row r18" style="top:360px;height:20px"></label><label for=hand class="row r19" style="top:380px;height:20px"></label><label for=hand class="row r20" style="top:400px;height:44px"></label></div></div><label for=hand class=beside></label><p class="say">Mouse or arrow keys. First to 3.</p><button type=reset class=stop>New game</button></form><p class="sorry">Doesn't work in this browser. Needs Chrome, Edge or Safari 26.</p>
