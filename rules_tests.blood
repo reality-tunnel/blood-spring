@@ -1,0 +1,88 @@
+namespace rules
+
+/// The names of the rules that a piece of a page breaks.
+fn broken(html: str, kind: Kind = .Part) -> str {
+    let out = ""
+    for f in faults(html, kind) { out.push("${if out == "" { "" } else { " " }}${f.rule}") }
+    out
+}
+
+test "each rule finds its mistake, and lets the same thing pass once it's right" {
+    for (rule, bad, good) in [
+        ("image-alt", "<img src=a.png>", "<img src=a.png alt=\"A cow\">")
+        ("image-alt", "<img src=a.png>", "<img src=a.png alt=\"\">")
+        ("image-alt", "<img src=a.png>", "<img src=a.png role=presentation>")
+        ("presentation-role-conflict", "<img src=a.png role=none tabindex=0>", "<img src=a.png role=none>")
+        ("svg-img-alt", "<svg role=img></svg>", "<svg role=img><title>A cow</title></svg>")
+        ("button-name", "<button></button>", "<button>Go</button>")
+        ("button-name", "<button><svg></svg></button>", "<button aria-label=Go><svg></svg></button>")
+        ("button-name", "<button><i aria-hidden=true>x</i></button>", "<button><img src=a.png alt=Go></button>")
+        ("link-name", "<a href=x></a>", "<a href=x>There</a>")
+        ("frame-title", "<iframe src=x></iframe>", "<iframe src=x title=Pong></iframe>")
+        ("label", "<input id=a>", "<label for=a>Name</label><input id=a>")
+        ("label", "<input>", "<label>Name <input></label>")
+        ("label", "<label for=a></label><input id=a>", "<input type=hidden>")
+        ("label", "<textarea></textarea>", "<textarea aria-label=Name></textarea>")
+        ("tabindex", "<p tabindex=3>x</p>", "<p tabindex=0>x</p>")
+        ("duplicate-id", "<p id=a>x</p><p id=a>y</p>", "<p id=a>x</p><p id=b>y</p>")
+        ("heading-order", "<h1>a</h1><h3>b</h3>", "<h1>a</h1><h2>b</h2><h3>c</h3><h1>d</h1>")
+        ("empty-heading", "<h2></h2>", "<h2>a</h2>")
+        ("aria-hidden-focus", "<div aria-hidden=true><a href=x>y</a></div>", "<div aria-hidden=true><a>y</a></div>")
+        ("meta-viewport", "<meta name=viewport content=\"user-scalable=no\">", "<meta name=viewport content=\"width=device-width\">")
+        ("label", "<label for=x>Name</label><x-y><template shadowrootmode=open><input id=x></template></x-y>", "<x-y><template shadowrootmode=open><label for=x>N</label><input id=x></template></x-y><x-y><template shadowrootmode=open><label for=x>N</label><input id=x></template></x-y>")
+        ("button-name", "<x-y><template shadowrootmode=open><button><slot></slot></button></template></x-y>", "<x-y><template shadowrootmode=open><button><slot></slot></button></template>Save</x-y>")
+        ("button-name", "<x-y><template shadowrootmode=open><button><slot name=a></slot></button></template>Save</x-y>", "<x-y><template shadowrootmode=open><button><slot name=a></slot></button></template><b slot=a>Save</b></x-y>")
+        ("button-name", "<button aria-labelledby=a></button><i id=a></i>", "<button aria-labelledby=\"a b\"></button><i id=a></i><i id=b>Save</i>")
+        ("button-name", "<button><span hidden>Save</span></button>", "<div inert aria-hidden=true><button>Save</button></div><div hidden><button></button></div><template><button></button></template>")
+        ("select-name", "<label><select><option>Red</option></select></label>", "<label>Colour <select><option>Red</option></select></label>")
+        ("input-button-name", "<input type=button>", "<input type=button value=Go><input type=submit><input placeholder=Name>")
+        ("input-image-alt", "<input type=image src=a.png>", "<input type=image src=a.png alt=Go>")
+        ("meta-viewport", "<meta name=viewport content=\"width=device-width, maximum-scale=1.5\">", "<meta name=viewport content=\"maximum-scale=10\">")
+        ("button-name", "<div id=a><style>b{}</style></div><button aria-labelledby=a></button>", "<img id=a src=x.png alt=Save><button aria-labelledby=a></button>")
+        ("button-name", "<button alt=Go></button>", "<button id=a aria-labelledby=\"a b\"><i id=b aria-labelledby=a>Go</i></button>")
+        ("link-name", "<b role=link></b>", "<b role=link>There</b>")
+        ("frame-title", "<iframe src=x aria-labelledby=t></iframe>", "<i id=t>Pong</i><iframe src=x aria-labelledby=t></iframe>")
+        ("role-img-alt", "<div role=img></div>", "<div role=img aria-label=Cow></div>")
+        ("presentation-role-conflict", "<div role=none tabindex=0>x</div>", "<div role=none>x</div>")
+        ("aria-hidden-focus", "<div aria-hidden=true><video controls></video></div>", "<div aria-hidden=true><button disabled tabindex=0>x</button><a href=x tabindex=-2>y</a></div>")
+        ("heading-order", "<h1>A</h1><h3>B</h3>", "<h1>A</h1><h3 role=none>B</h3><h2 role=presentation></h2>")
+        ("label", "<label for=x>Name</label><div id=x><input></div>", "<label for=x>Name</label><input id=x>")
+        ("input-button-name", "<input type=button alt=Go>", "<input type=button title=Go>")
+        ("button-name", "<x-y><template shadowrootmode=open><slot><button></button></slot></template></x-y>", "<x-y><template shadowrootmode=open><slot><button></button></slot></template>Save</x-y>")
+        ("button-name", "<button><b style=\"color:red;display: none\">Go</b></button>", "<button><b style=--display:none>Go</b></button><button style=\"DISPLAY: none\"></button>")
+        ("no-script", "<script>1</script>", "<style>a{}</style>")
+        ("no-script", "<p onclick=x>a</p>", "<p>on</p>")
+    ] {
+        assert broken(bad) == rule
+        assert broken(good) == ""
+    }
+}
+
+test "only a whole page needs a title and a language, and only a picture can't be pressed" {
+    assert broken("<!doctype html><html><p>x</p></html>", .Whole) == "html-has-lang document-title"
+    assert broken("<!doctype html><html lang=en><title>T</title><p>x</p></html>", .Whole) == ""
+    assert broken("<button>Go</button>", .Picture) == "picture" && broken("<p>x</p>", .Picture) == ""
+}
+
+test "what is hidden from a screen reader needs no name" {
+    assert broken("<div aria-hidden=true><img src=a.png></div>") == ""
+}
+
+test "it says where" {
+    let all = faults("<p>x</p><img id=cow src=a.png>", .Part)
+    assert all.len() == 1 && all[0].why.contains("<img id=\"cow\" src=\"a.png\">")
+}
+
+test "a picture is XML, and one sloppy tag would leave it empty" {
+    for (bad, why) in [("<p>a<br>b</p>", "`<br>` has to end"), ("<br>", "`<br>` has to end"), ("<p class=a>x</p>", "quotes"), ("<p>a&nbsp;b</p>", "`&nbsp`"), ("x</p>", "ends nothing"), ("<p>&#0;</p>", "`&#0`"), ("<p>&#bad;</p>", "`&#bad`"), ("<x-y><template shadowrootmode=open></template></x-y>", "quotes")] {
+        let all = faults(bad, .Picture)
+        assert all.len() == 1 && all[0].rule == "picture" && all[0].why.contains(why)
+    }
+    assert broken("<p class=\"a\">a &amp; b<br/>&#8594;&#x2192; é</p><style><![CDATA[a>b{} /* & */]]></style>", .Picture) == ""
+}
+
+test "a page can be as deep as a mind with many places" {
+    let deep = ""
+    for _ in 0..500u64 { deep.push("<i>") }
+    assert broken("$deep<img src=a.png>") == "image-alt"
+}

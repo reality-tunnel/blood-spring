@@ -21,7 +21,7 @@ pub struct Hung { pub selector: str, pub follows: Option<u64> = .None, pub poses
 pub struct Near { pub arm: f64, pub within: f64 = 1.0, pub eye: f64 = 1.0e9 }
 
 /// One radio button for each stop and turn. Whoever shows `p.stop("name", 2, "Three")` leads to the third stop.
-pub fn Page.stops(mut p: Page, name: str, n: u64) {
+pub fn Page.stops(mut p: Page, name: str, n: u64) needs { Root } {
     if n < 2 || p.turning != "" { p.wrong = "$name: it takes two stops, and one set of them on a page"; return }
     p.turning = name.clone()
     p.stations = n
@@ -44,7 +44,7 @@ pub fn Page.stops(mut p: Page, name: str, n: u64) {
 fn turn(t: u64) -> str { ":root:has(.turn-$t:checked)" }
 
 /// What leads to stop `s`: a label for each turn, and only the next one is there.
-pub fn Page.stop(mut p: Page, s: u64, text: str) {
+pub fn Page.stop(mut p: Page, s: u64, text: str) needs { Root } {
     if s >= p.stations { p.wrong = "there is no stop $s"; return }
     for t in 0..TURNS { p.body.push("<label for=${p.turning}-$t-$s class=\"to-$t\">${escaped(text)}</label>") }
     // The buttons can't be seen, so the label shows who uses the keys where they are.

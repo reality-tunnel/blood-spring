@@ -3,16 +3,18 @@ namespace page
 fn two() -> Vec<Hung> { [Hung { selector: ".a", poses: [Pose {}, Pose { x: 100.0 }, Pose { x: 50.0, turn: 90.0 }] }, Hung { selector: ".b", follows: .Some(0), poses: [Pose {}, Pose { y: 30.0 }, Pose {}] }] }
 
 test "each stop has a button for each turn, and only the next turn's labels are there" {
-    let p = empty()
-    p.stops("go", 3)
-    p.stop(2, "Third")
-    p.hang("pull: 400; link: 300; drag: 20", two(), arm: 50.0)
-    assert p.wrong == "" && p.body.split("<input").len() == 3 * TURNS + 1 && p.body.split("<label").len() == TURNS + 1
-    assert p.css.contains(":root:not(:has(.turn-5:checked)) .to-0{display:none}")
-    // A goal that waits never looks like a real one.
-    assert p.css.contains(":root:has(.turn-2:checked){transition:--goal0 0s 1000000s,--goal1 0s 1000000s,--goal2 0s,") && p.css.contains(";--goal0:-1;--goal1:-1;--goal3:-1;")
-    assert p.css.contains("transform:translate3d(calc(100px*var(--at1) + 50px*var(--at2)),0px,0px) rotate(calc(90deg*var(--at2)))}")
-    assert p.css.contains("transform:translate3d(0px,calc(30px*var(--at1)),0px)}")
+    provide { Web } {
+        let p = empty()
+        p.stops("go", 3)
+        p.stop(2, "Third")
+        p.hang("pull: 400; link: 300; drag: 20", two(), arm: 50.0)
+        assert p.wrong == "" && p.body.split("<input").len() == 3 * TURNS + 1 && p.body.split("<label").len() == TURNS + 1
+        assert p.css.contains(":root:not(:has(.turn-5:checked)) .to-0{display:none}")
+        // A goal that waits never looks like a real one.
+        assert p.css.contains(":root:has(.turn-2:checked){transition:--goal0 0s 1000000s,--goal1 0s 1000000s,--goal2 0s,") && p.css.contains(";--goal0:-1;--goal1:-1;--goal3:-1;")
+        assert p.css.contains("transform:translate3d(calc(100px*var(--at1) + 50px*var(--at2)),0px,0px) rotate(calc(90deg*var(--at2)))}")
+        assert p.css.contains("transform:translate3d(0px,calc(30px*var(--at1)),0px)}")
+    }
 }
 
 /// What the browser works out, here by hand: after any clicks, each fully gone, it has to be at the last goal.
@@ -27,26 +29,28 @@ test "the sum over all remembered goals ends at the last one" {
 }
 
 test "stops that can't be are refused" {
-    let p = empty()
-    p.stops("go", 1)
-    assert p.wrong.contains("two stops")
-    p = empty()
-    p.hang("pull: 400; drag: 20", two(), arm: 50.0)
-    assert p.wrong.contains("after p.stops")
-    p = empty()
-    p.stops("go", 2)
-    p.hang("pull: 400; drag: 20", two(), arm: 50.0)
-    assert p.wrong.contains("each of the 2 stops")
-    p = empty()
-    p.stops("go", 3)
-    p.stop(3, "x")
-    assert p.wrong.contains("no stop 3")
-    p = empty()
-    p.stops("go", 3)
-    p.hang("pull: 400", two(), arm: 50.0)
-    assert p.wrong.contains("drag")
-    p = empty()
-    p.stops("go", 3)
-    p.hang("pull: 400; drag: 20", [Hung { selector: ".a", follows: .Some(0), poses: two()[0].poses.clone() }], arm: 50.0)
-    assert p.wrong.contains("before it")
+    provide { Web } {
+        let p = empty()
+        p.stops("go", 1)
+        assert p.wrong.contains("two stops")
+        p = empty()
+        p.hang("pull: 400; drag: 20", two(), arm: 50.0)
+        assert p.wrong.contains("after p.stops")
+        p = empty()
+        p.stops("go", 2)
+        p.hang("pull: 400; drag: 20", two(), arm: 50.0)
+        assert p.wrong.contains("each of the 2 stops")
+        p = empty()
+        p.stops("go", 3)
+        p.stop(3, "x")
+        assert p.wrong.contains("no stop 3")
+        p = empty()
+        p.stops("go", 3)
+        p.hang("pull: 400", two(), arm: 50.0)
+        assert p.wrong.contains("drag")
+        p = empty()
+        p.stops("go", 3)
+        p.hang("pull: 400; drag: 20", [Hung { selector: ".a", follows: .Some(0), poses: two()[0].poses.clone() }], arm: 50.0)
+        assert p.wrong.contains("before it")
+    }
 }

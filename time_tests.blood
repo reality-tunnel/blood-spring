@@ -80,7 +80,7 @@ test "a glow keeps to its colours" {
 }
 
 test "a colour hangs on the spring of its part, also when nothing moves" {
-    let (html, text) = provide { std.tasks.PoolTasks } {
+    let (html, text) = provide { std.tasks.PoolTasks, Web } {
         write("T") { p =>
             p.toggle("go", "There", "Back")
             p.springs("", "pull: 400; link: 300; drag: 14")

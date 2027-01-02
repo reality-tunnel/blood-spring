@@ -1,0 +1,53 @@
+/// What a page becomes. `main` picks it, and the compiler refuses what it can't do:
+///
+///     provide { std.sys.Host, std.tasks.PoolTasks, page.Web } { page.publish("Pong", { p => draws(mut p) }) }
+///
+///     page.Web                  a whole page
+///     page.Element()            a custom element to paste into any page, without script. Its title is its tag, like `long-cat`
+///     page.Picture(960, 540)    an SVG with the page inside, that also moves in an `<img>`, like in a README. Nobody can
+///                               click in there, so it needs a clock of its own
+///
+/// Whatever can be pressed or heard, or is a machine, needs a whole page, and says so: `needs { page.Root }`. A block that
+/// uses it says so too, like `fn draws(mut p: page.Page) needs { page.Root }`.
+namespace page
+
+/// The page is all there is, so a rule can look from its root at what is pressed anywhere, and it has a title and an address.
+/// An element is a guest on somebody else's page, and in a picture there is nothing to press.
+pub shareable service Root { fn looks(); }
+
+/// How it is put together in the end.
+pub shareable service Output {
+    fn kind() -> rules.Kind;
+    /// `moves` are the rules for what is on springs.
+    fn finishes(p: Page, moves: str) -> str fails { Broken };
+}
+
+pub layer WebRoot(): Root { fn looks() { } }
+
+pub layer WebOutput(): Output {
+    fn kind() -> rules.Kind { .Whole }
+    fn finishes(p: Page, moves: str) -> str fails { Broken } {
+        if p.behind != "" { fail Broken { why: "only a picture can have a drawing behind it" } }
+        "<!doctype html>\n<html lang=${p.lang}><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${escaped(p.title)}</title>\n${p.head}<style>\n$moves${p.css}</style>\n${p.body}\n"
+    }
+}
+
+pub layer Element(): Output {
+    fn kind() -> rules.Kind { .Part }
+    fn finishes(p: Page, moves: str) -> str fails { Broken } {
+        if p.behind != "" { fail Broken { why: "only a picture can have a drawing behind it" } }
+        guest(p, moves)?
+    }
+}
+
+pub layer Picture(wide: u64, high: u64): Output {
+    fn kind() -> rules.Kind { .Picture }
+    fn finishes(p: Page, moves: str) -> str fails { Broken } {
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(p.title)}\"${spoken(p)}><style><![CDATA[\n$moves${p.css}]]></style>${p.behind}<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
+    }
+}
+
+pub layer Web = { WebOutput, WebRoot }
+
+/// Says which language it is in, if it isn't English. A whole page always says it.
+fn spoken(p: Page) -> str { if p.lang == "en" { "" } else { " lang=\"${p.lang}\"" } }

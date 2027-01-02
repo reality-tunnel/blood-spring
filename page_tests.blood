@@ -3,7 +3,7 @@ namespace page
 const FEEL: scene.Feel = scene.Feel { selector: "", opens: true, pull: 900.0, link: 700.0, drag: 14.0, stiff: 0.002, paces: [] }
 
 test "a page is nested as it is written, and text stays text" {
-    let (html, _) = provide { std.tasks.PoolTasks } {
+    let (html, _) = provide { std.tasks.PoolTasks, Web } {
         write("T") { p =>
             p.css("b{color:red}")
             p.icon("<svg a=\"#1\"/>", "i.png")
@@ -55,7 +55,7 @@ test "a flight keeps its promise and refuses springs that swing too far" {
     assert refused
 }
 
-fn little(mut p: Page) {
+fn little(mut p: Page) needs { Root } {
     p.swing("go", "There", "Back")
     p.springs("", "pull: 400; link: 300; drag: 30")
     p.div(".around") { p => p.scene(".s", size: "90px 90px") { p =>
@@ -66,7 +66,7 @@ fn little(mut p: Page) {
 }
 
 test "a part knows what it is in, and a part that turns freely gets its layers" {
-    let (html, scene) = provide { std.tasks.PoolTasks } { write("T", little)? }
+    let (html, scene) = provide { std.tasks.PoolTasks, Web } { write("T", little)? }
     assert scene.contains("part .a { size: 50px 50px; closed: translateX(0px) rotate(20deg) scale(2); open: translateX(40px) rotate(0deg) scale(2); }")
     assert scene.contains("part .b { in: .a; at: 1px 2px; size: 9px 9px; transform: rotate(5deg); }")
     // Two functions move: three layers each, and one element serves both where they meet.
@@ -83,18 +83,18 @@ test "a part knows what it is in, and a part that turns freely gets its layers" 
 test "what can't be is said, with the place" {
     let why = ""
     let between = ""
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Web } {
         let _ = write("T") { p => p.toggle("go", "a", "b"); p.springs("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px", closed: "scale(1)", open: "scale(2)") { p => } } } catch { Broken { why: w } => { why = w; ("", "") }, spring.TooHard { .. } => ("", "") }
     }
     assert why.contains("`size` takes two lengths") && why.contains("part .x")
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Web } {
         let _ = write("T") { p => p.swing("go", "a", "b"); p.springs("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px", closed: "scale(1) rotate(3deg)", open: "scale(2) rotate(3deg)") { p => } } } catch { Broken { why: w } => { why = w; ("", "") }, spring.TooHard { .. } => ("", "") }
     }
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Web } {
         let _ = write("T") { p => p.toggle("go", "a", "b"); p.opens("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px") { p => p.div(".in") { p => p.part(".y", size: "9px 9px") { _ => } } } } } catch { Broken { why: w } => { between = w; ("", "") }, spring.TooHard { .. } => ("", "") }
     }
     assert between == ".y is in a plain element. A part has to be directly in the scene or in another part"
-    provide { std.tasks.PoolTasks } {
+    provide { std.tasks.PoolTasks, Web } {
         let _ = write("T") { p => p.swing("go", "a", "b"); p.opens("", "pull: 9; drag: 9"); p.scene(".s", size: "9px 9px") { p => p.part(".x", size: "9px 9px", closed: "scale(1)", open: "scale(2)") { _ => } } } catch { Broken { why: w } => { between = w; ("", "") }, spring.TooHard { .. } => ("", "") }
     }
     assert between.contains("it needs p.closes")
@@ -102,7 +102,7 @@ test "what can't be is said, with the place" {
 }
 
 test "previous is the part before, or the one around, and only if it has a spring" {
-    let (_, scene) = provide { std.tasks.PoolTasks } {
+    let (_, scene) = provide { std.tasks.PoolTasks, Web } {
         write("T") { p =>
             p.toggle("go", "a", "b")
             p.springs("", "pull: 400; link: 300; drag: 30")
@@ -135,7 +135,7 @@ test "previous is the part before, or the one around, and only if it has a sprin
 }
 
 test "an image is one SVG with the page in it" {
-    let svg = image("a \"b\"", 90, 60, "<rect/>") { p => p.css("b { content: '<' }"); p.put("p.x", "1 < 2") }?
+    let (svg, _) = provide { std.tasks.PoolTasks, Picture(90, 60) } { write("a \"b\"") { p => p.draws("<rect/>"); p.css("b { content: '<' }"); p.put("p.x", "1 < 2") }? }
     assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90 60\"") && svg.contains("aria-label=\"a &quot;b&quot;\"")
     assert svg.contains("<![CDATA[\nb { content: '<' }\n]]>") && svg.contains("<rect/><foreignObject") && svg.contains("<p class=\"x\">1 &lt; 2</p></div></foreignObject></svg>")
 }
@@ -144,8 +144,8 @@ test "a choice can have any text" {
     assert plain("Very calm") == "very-calm" && plain("x2!") == "x2-" && plain("2 Fast") == "n2-fast" && chosen("Very calm") == ".very-calm, :root:has(#very-calm:checked)" && chosen("") == ":root"
 }
 
-fn springs_for(opens: [str], closes: [str]) -> str {
-    let p = Page { title: "", head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" }
+fn springs_for(opens: [str], closes: [str]) -> str needs { Root } {
+    let p = blank("")
     p.choice("feel", ["Calm", "2 Fast"])
     p.choice("colour", ["Red", "Blue"])
     for x in opens { p.opens(x, "pull: 9; drag: 9") }
@@ -155,7 +155,9 @@ fn springs_for(opens: [str], closes: [str]) -> str {
 }
 
 test "every choice has springs for both ways, or the page is refused" {
-    assert springs_for(["calm", "2 fast"], ["calm", "2 fast"]) == "fine" && springs_for([""], [""]) == "fine" && springs_for(["calm", "2 fast"], [""]) == "fine" && springs_for(["", "calm"], [""]) == "fine"
-    assert springs_for(["calm", "2 fast"], ["calm"]).starts_with("`n2-fast` has no springs for one way: it needs p.closes")
-    assert springs_for(["calm"], ["calm"]).contains("`n2-fast`") && springs_for(["calm"], [""]).contains("p.opens") && springs_for(["some-class"], ["other"]).contains("`other`")
+    provide { Web } {
+        assert springs_for(["calm", "2 fast"], ["calm", "2 fast"]) == "fine" && springs_for([""], [""]) == "fine" && springs_for(["calm", "2 fast"], [""]) == "fine" && springs_for(["", "calm"], [""]) == "fine"
+        assert springs_for(["calm", "2 fast"], ["calm"]).starts_with("`n2-fast` has no springs for one way: it needs p.closes")
+        assert springs_for(["calm"], ["calm"]).contains("`n2-fast`") && springs_for(["calm"], [""]).contains("p.opens") && springs_for(["some-class"], ["other"]).contains("`other`")
+    }
 }

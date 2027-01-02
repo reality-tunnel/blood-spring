@@ -16,14 +16,18 @@ test "each note is heard in its band, when it's there" {
 }
 
 test "what sways runs only while the song plays, as long as the song is" {
-    let p = empty()
-    p.song("s", tune())
-    p.sways("s", ".star", 2, "scale:0", "scale:1")
-    assert p.wrong == "" && p.css.contains("--s-long:2s") && p.css.contains("infinite both paused}@container style(--s-runs:1){.star{animation-play-state:running}}")
+    provide { Web } {
+        let p = empty()
+        p.song("s", tune())
+        p.sways("s", ".star", 2, "scale:0", "scale:1")
+        assert p.wrong == "" && p.css.contains("--s-long:2s") && p.css.contains("infinite both paused}@container style(--s-runs:1){.star{animation-play-state:running}}")
+    }
 }
 
 test "a song that can't be heard is refused" {
-    for s in [Song { bands: 0, ..tune() }, Song { high: 9000.0, ..tune() }, Song { sound: [0.0], ..tune() }] { let p = empty(); p.song("s", s); assert p.wrong.starts_with("s:") }
+    provide { Web } {
+        for s in [Song { bands: 0, ..tune() }, Song { high: 9000.0, ..tune() }, Song { sound: [0.0], ..tune() }] { let p = empty(); p.song("s", s); assert p.wrong.starts_with("s:") }
+    }
 }
 
 test "a drum is heard when it's struck, and a long note only once" {
@@ -43,7 +47,9 @@ test "a drum is heard when it's struck, and a long note only once" {
 }
 
 test "a play button of your own is filled by the browser's, in its middle" {
-    let p = empty()
-    p.song("s", Song { key: 77, ..tune() })
-    assert p.css.contains(".s{position:absolute;left:50%;top:50%;width:300px;height:54px;margin:0;opacity:0;transform-origin:0 0;transform:scale(7) translate(-21px,-27px)}")
+    provide { Web } {
+        let p = empty()
+        p.song("s", Song { key: 77, ..tune() })
+        assert p.css.contains(".s{position:absolute;left:50%;top:50%;width:300px;height:54px;margin:0;opacity:0;transform-origin:0 0;transform:scale(7) translate(-21px,-27px)}")
+    }
 }

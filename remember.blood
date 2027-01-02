@@ -37,7 +37,7 @@ fn Page.starts(mut p: Page, name: str, many: u64, start: Start) {
 }
 
 /// Remembers one of `many`. Say with `p.presses` what chooses which.
-pub fn Page.remember(mut p: Page, word: str, many: u64, start: Start = .Number(0)) -> Memory {
+pub fn Page.remember(mut p: Page, word: str, many: u64, start: Start = .Number(0)) -> Memory needs { Root } {
     let name = p.own(word)
     if many < 2 || many > 200 { p.wrong = "`$word` has to be one of 2 to 200"; return Memory { name, many, turns: 0 } }
     p.starts(name, many, start)
@@ -50,7 +50,7 @@ pub fn Page.remember(mut p: Page, word: str, many: u64, start: Start = .Number(0
 }
 
 /// Something to press that chooses `value`. `selector` is a label, like `label.sun`.
-pub fn Page.presses(mut p: Page, m: Memory, value: u64, selector: str, says: str) {
+pub fn Page.presses(mut p: Page, m: Memory, value: u64, selector: str, says: str) needs { Root } {
     if m.turns > 0 { p.wrong = "`$selector`: what swaps pages has its own button"; return }
     if value >= m.many { p.wrong = "`$selector` chooses $value, but it only goes up to ${m.many - 1}"; return }
     let (tag, open) = start("$selector[for=${m.name}-$value]", "")
@@ -72,7 +72,7 @@ pub struct Turns { pub pages: [str], pub empty: str, pub turns: u64 = 30, pub st
 /// play at once, in Safari too: there only a frame that is loaded after a click may do that. So each press sends a
 /// form, which empties the frame there is, and that it was sent brings the next. `button` is what is in the button
 /// that leads to the page with this number.
-pub fn Page.swaps(mut p: Page, word: str, t: Turns, button: u64 -> str) -> Memory {
+pub fn Page.swaps(mut p: Page, word: str, t: Turns, button: u64 -> str) -> Memory needs { Root } {
     let name = p.own(word)
     let many = t.pages.len()
     let m = Memory { name: name.clone(), many, turns: t.turns }

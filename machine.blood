@@ -32,13 +32,13 @@ fn exact(x: f64) -> str { spring.decimal((x * 1_000_000.0).round().to_i64(), 6) 
 /// Runs as long as `while` holds, a selector like `:root:has(#go:checked)`, and starts anew each time. One
 /// round takes `every` seconds, at least 0.1: both halves need a picture, and a slow computer has fewer. Inside, `var(--name)` is the
 /// newest number.
-pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) needs { Root } {
     p.works(selector, running, every, steps, cells, false, inside)
 }
 
 /// The same, but what is inside stands beside the machine and not in it. A browser works out everything in a machine
 /// anew for each picture, which is too much for a whole page. Here only those that ask with `p.hears` are.
-pub fn Page.machine_beside(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+pub fn Page.machine_beside(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) needs { Root } {
     for c in cells { p.css("@property --${c.name}-heard{syntax:\"<number>\";inherits:false;initial-value:${exact(c.start)}}@keyframes hear-${c.name}{from{--${c.name}-heard:${exact(c.high)}}to{--${c.name}-heard:${exact(c.low)}}}") }
     p.works(selector, running, every, steps, cells, true, inside)
 }
@@ -95,7 +95,7 @@ pub struct News { pub name: str, pub low: f64 = 0.0, pub high: f64 = 1.0 }
 
 /// An element that hears numbers from any depth in it, as `var(--name)`, one picture later. Whoever has
 /// such a number says it with `p.tells`. Two that hear the same name can't be in one another.
-pub fn Page.listens(mut p: Page, selector: str, news: [News], inside: (mut Page) -> ()) {
+pub fn Page.listens(mut p: Page, selector: str, news: [News], inside: (mut Page) -> ()) needs { Root } {
     p.plays += 1
     let m = "n${p.plays}"
     for w in news { p.css("@property --${w.name}{syntax:\"<number>\";inherits:true;initial-value:${exact(std.f64.max(w.low, std.f64.min(0.0, w.high)))}}@keyframes up-${w.name}{from{--${w.name}:${exact(w.high)}}to{--${w.name}:${exact(w.low)}}}") }
@@ -106,7 +106,7 @@ pub fn Page.listens(mut p: Page, selector: str, news: [News], inside: (mut Page)
 }
 
 /// Says a number, as CSS, to the element around that listens for it.
-pub fn Page.tells(mut p: Page, news: News, is: str) {
+pub fn Page.tells(mut p: Page, news: News, is: str) needs { Root } {
     p.css(".tells{position:absolute;left:0;top:0;width:9px;height:${LONG.to_u64()}px;overflow:hidden;contain:strict;visibility:hidden;pointer-events:none}.tells u{position:absolute;left:0;width:1px;height:0}")
     p.css(".tells-${news.name}{top:calc((clamp(${exact(news.low)},$is,${exact(news.high)}) - ${exact(news.low)})*${exact(LONG / (news.high - news.low))}px + .0078px);view-timeline:--${news.name}-box block}")
     p.body.push("<div class=tells><u class=tells-${news.name}></u></div>")

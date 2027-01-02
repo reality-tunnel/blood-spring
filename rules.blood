@@ -1,0 +1,280 @@
+/// What has to be true of every page, so that somebody can use it who can't see, hear or hold a mouse. They read the finished
+/// page, so it doesn't matter how it was written. The names are those of the same rules in axe, where they are explained:
+/// https://dequeuniversity.com/rules/axe
+///
+/// A page that passes isn't good yet. Only what is known to be a mistake isn't in it. What a style sheet hides can't be seen
+/// here, and neither can what it writes.
+namespace rules
+
+/// A rule that is broken, and where.
+@derive(Eq, Show)
+pub struct Fault { pub rule: str, pub why: str }
+
+/// What the page is for: nobody can press anything in a picture, and an element has no title of its own.
+@derive(Copy, Eq)
+pub enum Kind { Whole, Part, Picture }
+
+const PRESSED: [str; 11] = ["a", "button", "input", "select", "textarea", "label", "summary", "audio", "video", "iframe", "form"]
+
+fn among(x: str, all: [str]) -> bool {
+    for a in all { if a == x { return true } }
+    false
+}
+
+/// Who can see an element: everybody, only those who see, or nobody at all.
+@derive(Copy, Eq)
+enum Seen { All, Eyes, None }
+
+/// A page, and what is known of each of its elements.
+struct Look {
+    tree: html.Tree
+    up: Vec<u64>
+    /// The shadow root it is in, or 0. Names only count within one.
+    root: Vec<u64>
+    seen: Vec<Seen>
+    /// The shadow root of an element, or 0.
+    wall: Vec<u64>
+    ids: Map<str, u64>
+}
+
+fn Look.tag(l: Look, i: u64) -> str { l.tree.nodes()[i].tag.clone() }
+fn Look.attr(l: Look, i: u64, name: str) -> str { (l.tree.attr(i, name) ?? "").trim().clone() }
+/// The element of this name that one at `i` can speak of.
+fn Look.find(l: Look, i: u64, id: str) -> Option<u64> { let key = "${l.root[i]} $id"; if l.ids.contains(key) { .Some(l.ids.get(key) ?? 0) } else { .None } }
+
+fn Look.of(page: str) -> Look fails { html.ParseError } {
+    let tree = html.parse(std.bytes.of_str(page), html.ParseOptions { max_depth: 4096 })?
+    let n = tree.nodes().len()
+    let l = Look { tree, up: Vec.filled(n, 0), root: Vec.filled(n, 0), seen: Vec.filled(n, Seen.All), wall: Vec.filled(n, 0), ids: Map.new() }
+    // Whoever is around comes before what is inside.
+    for i in 0..n {
+        let tag = l.tag(i)
+        let shadow = tag == "template" && l.tree.has_attr(i, "shadowrootmode")
+        if shadow { l.wall[l.up[i]] = i }
+        let gone = l.tree.has_attr(i, "inert") || (l.tree.has_attr(i, "hidden") && l.attr(i, "hidden") != "until-found") || undrawn(l.attr(i, "style")) || (tag == "template" && !shadow)
+        if gone { l.seen[i] = .None } else if l.seen[i] == .All && l.attr(i, "aria-hidden") == "true" { l.seen[i] = .Eyes }
+        for k in l.tree.children(i) { l.up[k] = i; l.root[k] = if shadow { i } else { l.root[i] }; l.seen[k] = l.seen[i] }
+        let id = l.attr(i, "id")
+        if id != "" && !l.ids.contains("${l.root[i]} $id") { l.ids.insert("${l.root[i]} $id", i) }
+    }
+    // What a slot has of its own is gone once something is put into it.
+    for i in 0..n { if l.tag(i) == "slot" && l.root[i] != 0 { let given = l.inside(i); if given.len() > 0 && l.up[given[0]] != i { for k in l.tree.children(i) { l.seen[k] = .None } } } }
+    for i in 1..n { if l.seen[l.up[i]] == .None { l.seen[i] = .None } }
+    l
+}
+
+/// What can be seen in an element: what its shadow root has, and in a `<slot>` of that what stands between the tags.
+fn Look.inside(l: Look, i: u64) -> Vec<u64> {
+    if l.wall[i] != 0 { return [k for k in l.tree.children(l.wall[i])] }
+    if l.tag(i) == "slot" && l.root[i] != 0 {
+        let host = l.up[l.root[i]]
+        let given = [k for k in l.tree.children(host) if k != l.wall[host] && l.attr(k, "slot") == l.attr(i, "name")]
+        for k in given { if l.tag(k) != "" || l.tree.nodes()[k].text.trim() != "" { return given } }
+    }
+    [k for k in l.tree.children(i)]
+}
+
+/// What an element is told that it's called.
+fn Look.told(l: Look, i: u64) -> str {
+    let out = ""
+    for other in l.attr(i, "aria-labelledby").split_whitespace() {
+        if l.find(i, other) is .Some(k) { out.push(l.called(k, false)) }
+    }
+    if out == "" { l.told_plainly(i) } else { out }
+}
+
+fn Look.told_plainly(l: Look, i: u64) -> str {
+    let x = l.attr(i, "aria-label")
+    if x == "" && (among(l.tag(i), ["img", "area"]) || l.tag(i) == "input" && std.text.ascii_lower_str(l.attr(i, "type")) == "image") { x = l.attr(i, "alt") }
+    if x == "" { x = l.attr(i, "title") }
+    x
+}
+
+/// What a screen reader would call it: what it is told, or the words in it, or what is on the pictures in it.
+fn Look.name(l: Look, i: u64) -> str { l.called(i, true) }
+
+/// Who is told its name by another one (`far`) doesn't ask that one who tells it, or two could ask each other forever.
+fn Look.called(l: Look, i: u64, far: bool) -> str {
+    let out = if far { l.told(i) } else { l.told_plainly(i) }
+    if out != "" { return out }
+    for k in l.inside(i) {
+        if l.seen[k] != .All && l.seen[k] != l.seen[i] { continue }
+        let tag = l.tag(k)
+        // What is chosen or typed is no name.
+        if among(tag, ["style", "script", "select", "textarea", "input"]) { continue }
+        out.push(if tag == "" { l.tree.nodes()[k].text.trim().clone() } else { l.called(k, far) })
+    }
+    out
+}
+
+/// Whether Tab gets there.
+fn Look.focused(l: Look, i: u64) -> bool {
+    if l.tree.has_attr(i, "disabled") { return false }
+    let tab = std.num.parse_i64(l.attr(i, "tabindex")) catch { _ => if l.plainly_focused(i) { 0 } else { -1 } }
+    tab >= 0
+}
+
+fn Look.plainly_focused(l: Look, i: u64) -> bool {
+    match l.tag(i) {
+        "input" => std.text.ascii_lower_str(l.attr(i, "type")) != "hidden"
+        "a" => l.tree.has_attr(i, "href")
+        "audio" => l.tree.has_attr(i, "controls")
+        "video" => l.tree.has_attr(i, "controls")
+        "button" => true
+        "select" => true
+        "textarea" => true
+        "summary" => true
+        "iframe" => true
+        _ => false
+    }
+}
+
+/// A tag as it is written, so that it can be found.
+fn Look.said(l: Look, i: u64) -> str {
+    let out = "<${l.tag(i)}"
+    for a in ["id", "class", "name", "type", "src", "href"] { let x = l.attr(i, a); if x != "" { out.push(" $a=\"${if x.len() > 40 { "..." } else { x }}\"") } }
+    "$out>"
+}
+
+/// Which rule an element of a form breaks if it has no name, or "".
+fn Look.unnamed(l: Look, i: u64, labelled: bool) -> str {
+    let tag = l.tag(i)
+    let kind = std.text.ascii_lower_str(l.attr(i, "type"))
+    if labelled || l.told(i) != "" { return "" }
+    if tag == "select" { return "select-name" }
+    if tag == "textarea" { return if l.attr(i, "placeholder") == "" { "label" } else { "" } }
+    match kind {
+        "hidden" => ""
+        // These two have a word of their own.
+        "submit" => if l.tree.has_attr(i, "value") && l.attr(i, "value") == "" { "input-button-name" } else { "" }
+        "reset" => if l.tree.has_attr(i, "value") && l.attr(i, "value") == "" { "input-button-name" } else { "" }
+        "button" => if l.attr(i, "value") == "" { "input-button-name" } else { "" }
+        "image" => "input-image-alt"
+        _ => if l.attr(i, "placeholder") == "" { "label" } else { "" }
+    }
+}
+
+/// All faults of a page, each kind at each place once.
+pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    if kind == .Picture { let why = sloppy(page); if why != "" { out.push(Fault { rule: "picture", why }) } }
+    let l = Look.of(page) catch { _ => return [Fault { rule: "html", why: "nobody can read this as HTML" }] }
+    let n = l.up.len()
+    // Who has a label, by its `for` or around it.
+    let labelled: Vec<bool> = Vec.filled(n, false)
+    for i in 0..n {
+        if l.tag(i) == "label" && l.name(i) != "" {
+            let to = l.attr(i, "for")
+            if to == "" { labelled[i] = true } else if l.find(i, to) is .Some(k) { if among(l.tag(k), ["input", "select", "textarea", "button"]) { labelled[k] = true } }
+        }
+    }
+    for i in 1..n { let u = l.up[i]; if labelled[u] && l.tag(i) != "template" && !(l.tag(u) != "label" && among(l.tag(u), PRESSED)) { labelled[i] = true } }
+    let heading: u64 = 0
+    for i in 0..n {
+        let tag = l.tag(i)
+        if tag == "" { continue }
+        let here = l.said(i)
+        let id = l.attr(i, "id")
+        if id != "" && l.find(i, id) != .Some(i) { out.push(Fault { rule: "duplicate-id", why: "two elements are called `$id`" }) }
+        if tag == "script" { out.push(Fault { rule: "no-script", why: "there is a script on the page" }) }
+        for a in l.tree.nodes()[i].attrs { if a.name.starts_with("on") && a.name.len() > 4 { out.push(Fault { rule: "no-script", why: "$here has the script `${a.name}`" }) } }
+        if kind == .Picture && among(tag, PRESSED) { out.push(Fault { rule: "picture", why: "$here is for somebody who can press it, and nobody can do that in a picture" }) }
+        if l.seen[i] == .None { continue }
+        if l.seen[i] == .Eyes { if l.focused(i) { out.push(Fault { rule: "aria-hidden-focus", why: "$here is hidden from a screen reader, but Tab goes there" }) }; continue }
+        let role = l.attr(i, "role")
+        let nice = role == "presentation" || role == "none"
+        if nice && l.focused(i) { out.push(Fault { rule: "presentation-role-conflict", why: "$here says it's only there to look nice, but Tab goes there" }) }
+        if role == "img" && tag != "img" && tag != "svg" && l.told(i) == "" { out.push(Fault { rule: "role-img-alt", why: "$here doesn't say what is on it" }) }
+        if tag == "img" {
+            if !nice && !l.tree.has_attr(i, "alt") && l.told(i) == "" { out.push(Fault { rule: "image-alt", why: "$here doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
+        }
+        if tag == "svg" && role == "img" {
+            let title = l.told(i)
+            for k in l.tree.children(i) { if l.tag(k) == "title" { title.push(l.tree.text_content(k).trim()) } }
+            if title == "" { out.push(Fault { rule: "svg-img-alt", why: "$here doesn't say what is on it" }) }
+        }
+        if (tag == "button" || role == "button" && !among(tag, ["input", "img"])) && !labelled[i] && l.name(i) == "" { out.push(Fault { rule: "button-name", why: "$here has no name" }) }
+        if (tag == "a" && l.tree.has_attr(i, "href") || role == "link") && l.name(i) == "" { out.push(Fault { rule: "link-name", why: "$here has no name" }) }
+        if tag == "iframe" && l.told(i) == "" && !nice { out.push(Fault { rule: "frame-title", why: "$here has no title" }) }
+        if among(tag, ["input", "select", "textarea"]) { let rule = l.unnamed(i, labelled[i]); if rule != "" { out.push(Fault { rule, why: "$here has no label" }) } }
+        if (std.num.parse_i64(l.attr(i, "tabindex")) ?? 0) > 0 { out.push(Fault { rule: "tabindex", why: "$here makes Tab jump around" }) }
+        if tag == "meta" && l.attr(i, "name") == "viewport" && fixed(l.attr(i, "content")) { out.push(Fault { rule: "meta-viewport", why: "nobody can zoom in" }) }
+        if tag.len() == 2 && tag.byte(0) == 'h' && tag.byte(1) >= '1' && tag.byte(1) <= '6' && role == "" {
+            let level = (tag.byte(1) - '0').to_u64()
+            if heading > 0 && level > heading + 1 { out.push(Fault { rule: "heading-order", why: "$here comes after an h$heading, and what is in between is missing" }) }
+            if l.name(i) == "" { out.push(Fault { rule: "empty-heading", why: "$here is empty" }) }
+            heading = level
+        }
+        if kind == .Whole && tag == "html" && l.attr(i, "lang") == "" { out.push(Fault { rule: "html-has-lang", why: "the page doesn't say which language it is in" }) }
+    }
+    if kind == .Whole && (l.tree.title() ?? "").trim() == "" { out.push(Fault { rule: "document-title", why: "the page has no title" }) }
+    out
+}
+
+/// Whether a style of its own hides it.
+fn undrawn(style: str) -> bool {
+    for part in std.text.ascii_lower_str(style).split(";") { let sides = part.split(":"); if sides.len() == 2 && sides[0].trim() == "display" && sides[1].trim().starts_with("none") { return true } }
+    false
+}
+
+/// `#8594;` or `#x2192;`, for a letter that XML can have.
+fn numbered(x: str) -> bool {
+    if !x.starts_with("#") || !x.contains(";") { return false }
+    let digits = x.split(";")[0].replace("#", "")
+    let n: u64 = 0
+    let base: u64 = if digits.starts_with("x") { 16 } else { 10 }
+    if base == 16 { digits = digits[1..digits.len()].clone() }
+    if digits == "" || digits.len() > 7 { return false }
+    for c in std.bytes.of_str(std.text.ascii_lower_str(digits)) {
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else { 99 }
+        if d >= base { return false }
+        n = n * base + d
+    }
+    n == 9 || n == 10 || n == 13 || (n >= 32 && n < 55296) || (n >= 57344 && n < 65534) || (n >= 65536 && n < 1114112)
+}
+
+/// Whether nobody can make the page twice as large.
+fn fixed(viewport: str) -> bool {
+    for part in std.text.ascii_lower_str(viewport).replace(" ", "").split(",") {
+        if part == "user-scalable=no" || part == "user-scalable=0" { return true }
+        if part.starts_with("maximum-scale=") { if (std.num.parse_f64(part[14..part.len()]) ?? 9.0) < 2.0 { return true } }
+    }
+    false
+}
+
+/// A picture is XML, and there every tag has to end, every value needs its quotes, and HTML's names for letters aren't known.
+/// With one mistake nothing is drawn at all. This is the first one, or "".
+fn sloppy(page: str) -> str {
+    let s = xml.Scanner.new()
+    let open: Vec<str> = []
+    let src = std.bytes.of_str(page)
+    try {
+        s.try_push(src)?
+        s.finish()
+        while true { match s.next()? {
+            .Token { token } => {
+                let name = std.text.from_utf8_lossy(token.qualified(s.buffer()))
+                match token.kind {
+                    .StartTag => { open.push(name) }
+                    .EndTag => { let last = open.pop() ?? ""; if last != name { return if last == "" { "`</$name>` ends nothing" } else { "a picture is XML, so `<$last>` has to end, like `<$last/>`, before `</$name>`" } } }
+                    _ => ()
+                }
+                if token.kind != .Cdata && token.kind != .Comment {
+                    let text = std.text.from_utf8_lossy(token.content(s.buffer()))
+                    let parts = text.split("&")
+                    for i in 1..parts.len() {
+                        let known = numbered(parts[i])
+                        for x in ["amp;", "lt;", "gt;", "quot;", "apos;"] { if parts[i].starts_with(x) { known = true } }
+                        if !known { return "a picture is XML, which doesn't know `&${parts[i].split(";")[0]}`. Write the letter itself, and `&amp;` for an and" }
+                    }
+                }
+            }
+            .Eof => break
+            .NeedMore => break
+        } }
+    } catch {
+        xml.Error.Malformed { at, .. } => { let from = page.floor_char_boundary(if at > 30 { at - 30 } else { 0 }); return "a picture is XML, and every value in a tag needs its quotes: look at `${page[from..page.floor_char_boundary(std.num.min(at + 10, page.len()))]}`" }
+        _ => return "a picture is XML, and this isn't"
+    }
+    if open.len() > 0 { "a picture is XML, so `<${open[open.len() - 1]}>` has to end, like `<${open[open.len() - 1]}/>`" } else { "" }
+}

@@ -1,0 +1,51 @@
+namespace page
+
+/// The reason a page is refused, or "".
+fn refusal(title: str, inside: (mut Page) -> ()) -> str needs { std.tasks.Tasks, Output } {
+    try { let _ = write(title, inside)?; "" } catch { Broken { why } => why, spring.TooHard { why } => why }
+}
+
+test "the same page as a page, an element and a picture" {
+    let (whole, _) = provide { std.tasks.PoolTasks, Web } { write("long-cat") { p => p.put("p", "Hi") }? }
+    let (part, _) = provide { std.tasks.PoolTasks, Element() } { write("long-cat") { p => p.put("p", "Hi") }? }
+    let (drawn, _) = provide { std.tasks.PoolTasks, Picture(300, 200) } { write("long-cat") { p => p.put("p", "Hi") }? }
+    assert whole.starts_with("<!doctype html>\n<html lang=en>") && whole.contains("<title>long-cat</title>") && whole.contains("<p>Hi</p>")
+    assert part.starts_with("<long-cat><template shadowrootmode=open>") && part.contains("<p>Hi</p>") && !part.contains("<html")
+    assert drawn.starts_with("<svg xmlns=") && drawn.contains("viewBox=\"0 0 300 200\"") && drawn.contains("aria-label=\"long-cat\"") && drawn.contains("<p>Hi</p>")
+}
+
+test "an output refuses what it can't use, also in raw HTML" {
+    provide { std.tasks.PoolTasks, Web } {
+        assert refusal("T", { p => p.html("<img src=a.png>") }).starts_with("image-alt: ")
+        assert refusal("", { p => p.text("x") }).starts_with("document-title: ")
+    }
+    provide { std.tasks.PoolTasks, Picture(9, 9) } { assert refusal("T", { p => p.html("<button>Go</button>") }).starts_with("picture: ") }
+    provide { std.tasks.PoolTasks, Element() } { assert refusal("cat", { p => p.text("x") }).contains("hyphen") }
+}
+
+test "an excuse needs a reason, and something to excuse" {
+    provide { std.tasks.PoolTasks, Web } {
+        assert refusal("T", { p => p.html("<p tabindex=2>x</p>"); p.excuses("tabindex", "the order is part of the joke") }) == ""
+        assert refusal("T", { p => p.html("<p tabindex=2>x</p>"); p.excuses("tabindex", "because") }) != ""
+        assert refusal("T", { p => p.excuses("tabindex", "the order is part of the joke") }).contains("nothing to excuse")
+    }
+}
+
+test "a page says which language it is in" {
+    let (drawn, _) = provide { std.tasks.PoolTasks, Picture(9, 9) } { write("T") { p => p.speaks("de"); p.text("Hallo") }? }
+    let (part, _) = provide { std.tasks.PoolTasks, Element() } { write("a-b") { p => p.speaks("de"); p.text("Hallo") }? }
+    assert drawn.contains(" lang=\"de\"") && part.starts_with("<a-b lang=\"de\">")
+    let (html, _) = provide { std.tasks.PoolTasks, Web } { write("T") { p => p.speaks("de"); p.text("Hallo") }? }
+    assert html.contains("<html lang=de>")
+    provide { std.tasks.PoolTasks, Web } { assert refusal("T", { p => p.speaks("de dir=rtl") }).contains("language") }
+}
+
+test "a switch keeps its name, whichever way it is" {
+    let (html, _) = provide { std.tasks.PoolTasks, Web } { write("T") { p => p.toggle("go", "Say \"hi\"", "Be quiet") }? }
+    assert html.contains("aria-label=\"Say &quot;hi&quot;\"")
+}
+
+test "only a picture has a drawing behind it" {
+    provide { std.tasks.PoolTasks, Web } { assert refusal("T", { p => p.draws("<rect/>") }).contains("only a picture") }
+    provide { std.tasks.PoolTasks, Element() } { assert refusal("a-b", { p => p.draws("<rect/>") }).contains("only a picture") }
+}
