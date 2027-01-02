@@ -4,7 +4,7 @@ page name:
     blood build {{name}}.main --opt 3 -o make{{name}}
     ./make{{name}} > demo/{{name}}.new && mv demo/{{name}}.new demo/{{name}}.html
 
-all: (page "cards") (page "dream") (page "finish") (page "pong") (page "hang") (page "trailer") hero
+all: (page "cards") (page "dream") (page "finish") (page "roswell") (page "pong") (page "hang") (page "trailer") hero
 
 # The picture on top of the README.
 hero:
@@ -19,6 +19,15 @@ learn lines steps="16000":
     blood build learn.main --opt 3 -o makelearn
     ./makelearn {{lines}} {{steps}} 32 1 > gpt/dream.new && mv gpt/dream.new gpt/dream.txt
 
+# The mind in the saucer. SPEC is a folder with custom-elements.html, scripting.html and dom.bs, FILES one with the two saucer reports as text.
+# gpt/words.txt, the words that can be finished with Tab, is by hand: what it read at least twice, the most frequent first, and some that people will try.
+abduct spec files steps="16000" layers="2":
+    blood build abduct.main --opt 3 -o makeabduct
+    blood build contact.main --opt 3 -o makecontact
+    ./makeabduct {{spec}}/* -- {{files}}/* > makelines.new
+    LC_ALL=C sort -u makelines.new > makelines
+    ./makecontact makelines {{steps}} 32 {{layers}} > gpt/roswell.new && mv gpt/roswell.new gpt/roswell.txt
+
 # The functions in folders of Blood code, one on each line: what our mind has read.
 gather *folders:
     @rg -oIN -g '*.blood' '^\s*(pub |priv )?fn ([A-Za-z_][A-Za-z0-9_.]*\([^{}"]*\)( -> [^{}"]+)?) \{' -r '$2' {{folders}} | LC_ALL=C rg '^[A-Za-z0-9_ ()\[\]<>:,.-]{9,43}$' - | LC_ALL=C sort -u
@@ -32,7 +41,7 @@ film: (page "trailer") presser
 # Puts the pages online: https://reality-tunnel.github.io/blood-spring/
 site:
     rm -rf .site && git worktree prune && git worktree add --detach .site
-    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../demo/radio*.html ../assets/share*.jpg ../assets/icon.png . && cp -r ../demo/songs . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
+    cd .site && git checkout -q --orphan gh-pages-new && git rm -rfq . && cp ../demo/dream.html index.html && cp ../demo/cards.html ../demo/finish.html ../demo/pong.html ../demo/hang.html ../demo/trailer.html ../demo/roswell.html ../demo/radio*.html ../assets/share*.jpg ../assets/icon.png . && cp -r ../demo/songs . && touch .nojekyll && git add -A && git commit -qm "The pages of $(git -C .. rev-parse --short HEAD)" && git push -qf origin HEAD:gh-pages
     git worktree remove --force .site && git branch -D gh-pages-new
 
 # The pictures for links, one for each page, in assets/.

@@ -2,11 +2,13 @@
 namespace press
 
 /// All of them. A new one needs its name here and a line in `one`.
-const CHECKS: [str; 5] = ["radio", "hang", "cards", "pong", "finish"]
+const CHECKS: [str; 6] = ["radio", "hang", "cards", "pong", "finish", "saucer"]
 
 fn one(check: str, site: str, slow: u64) needs { Browser, std.sys.Clock } fails { Wrong } {
     Browser.slows(slow)?
-    match check { "radio" => radio(site)?, "hang" => hang(site)?, "cards" => cards(site)?, "pong" => pong(site)?, "finish" => finish(site)?, _ => fail Wrong { why: "`$check` is on the list, but `one` has no line for it" } }
+    // The saucer is taller than the others.
+    Browser.sized(1280, if check == "saucer" { 860 } else { 720 })?
+    match check { "radio" => radio(site)?, "hang" => hang(site)?, "cards" => cards(site)?, "pong" => pong(site)?, "finish" => finish(site)?, "saucer" => saucer(site)?, _ => fail Wrong { why: "`$check` is on the list, but `one` has no line for it" } }
 }
 
 fn known(check: str) -> bool { for c in CHECKS { if c == check { return true } }; false }
@@ -123,4 +125,82 @@ fn hang(site: str) needs { Browser } fails { Wrong } {
     for _ in 0u64..8 { passes(50)?; let _ = Browser.ask("1")? }
     let falls = whole(high)?
     if falls < held + 20.0 { fail Wrong { why: "let go at $held, the ball should fall, and is at $falls" } }
+}
+
+/// What the mind in the saucer says, letter by letter as it's drawn. Nobody is helped if that is out of sight.
+const SHOWN: str = "(()=>{const r=document.querySelector('web-gpt').shadowRoot,s=r.querySelector('.said'),b=s.getBoundingClientRect();if(getComputedStyle(s).display=='none')return 'it thinks';if(b.left<0||b.right>innerWidth||!b.width)return 'out of sight';return [...s.querySelectorAll('b')].map(x=>\" '*-<abcdefghijklmnopqrstuvwxyz\"[+getComputedStyle(x).getPropertyValue('--web-gpt-sign')]||'').join('')})()"
+
+/// What somebody hears who can't see it. Blood has worked that out without any browser, so both have to be the same.
+const HEARD: str = "[...document.querySelector('web-gpt').shadowRoot.querySelectorAll('.aloud>span')].filter(e=>getComputedStyle(e).visibility=='visible').map(e=>JSON.parse(getComputedStyle(e,'::after').content.split(' / ')[1]||'\"\"')).join(' and ')"
+
+/// The word that the style sheet has read, and in brackets what it offers.
+const WORD: str = "(()=>{const s=getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.in')),n=k=>+s.getPropertyValue('--web-gpt-'+k),w=Array.from({length:12},(_,k)=>n('key'+k)).map(x=>x?String.fromCharCode(96+x):'').join('');return n('missing')?w.slice(0,n('so-far'))+'['+w.slice(n('so-far'))+']':w})()"
+
+/// Presses where the text is, between the printed tags: a word is far wider than what there is to see, so its own middle is
+/// no place for that. Whoever comes with a mouse calls it home first.
+fn presses_text() needs { Browser } fails { Wrong } {
+    let at = Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot.querySelector('.code>:nth-child(2)').getBoundingClientRect();return Math.round(r.x+r.width/2)+' '+Math.round(r.y+r.height/2)})()")?.split(" ")
+    let (x, y) = (std.num.parse_u64(at[0]) ?? 0, std.num.parse_u64(at[1]) ?? 0)
+    Browser.mouse(.Moves, x, y)?
+    let _ = Browser.ask("1")?
+    for does in [Mouse.Moves, .Downs, .Ups] { Browser.mouse(does, x, y)? }
+}
+
+/// Presses one of the buttons, and goes on once its clock is there. Safari says that it is done before the page has heard of
+/// it.
+fn chooses(button: str, id: str, clock: str) needs { Browser, std.sys.Clock } fails { Wrong } {
+    presses("web-gpt >>> $button")?
+    until("#$id after a press", "document.querySelector('web-gpt').shadowRoot.querySelector('#$id').checked", "true")?
+    until("the clock after $button", "moving().map(a=>a.animationName||'').filter(n=>n.includes('seed')).map(n=>n.replace('web-gpt-','')).join()", clock)?
+}
+
+fn types(word: str) needs { Browser } fails { Wrong } { for i in 0..word.len() { Browser.key(word[i..i + 1].clone())? } }
+
+/// The mind begins a little after the last key, and until then it shows that it will.
+fn thinks() needs { Browser } fails { Wrong } { let _ = Browser.ask("1")?; passes(400)? }
+
+fn agrees(what: str, begins: str) needs { Browser } fails { Wrong } {
+    let shown = Browser.ask(SHOWN)?
+    same(what, shown, Browser.ask(HEARD)?)?
+    if !shown.starts_with(begins) { fail Wrong { why: "$what: `$shown` doesn't begin with `$begins`" } }
+}
+
+/// The saucer: a mind in a shadow root that reads what is typed, finishes words, and says what Blood says.
+fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
+    Browser.opens("$site/roswell.html")?
+    // It may have begun to think before its width was known.
+    thinks()?
+    same("at first", Browser.ask(SHOWN)?, "returns the node thing")?
+    // Each stop of the dial, and its first three messages.
+    for stop in 0u64..5 {
+        chooses("#s$stop", "s$stop", "seed$stop")?
+        for message in 1u64..4 { agrees("stop $stop, message $message", "")?; passes(7000)? }
+    }
+    chooses("#s0", "s0", "seed0")?
+    let things = ["long cat ", "the farmer ", "the balloon ", "the robot ", "a cactus ", "the truck ", "the spec ", "blood "]
+    for k in 0..things.len() { chooses("label:has(#thing$k)", "thing$k", "seed0-$k")?; agrees("thing $k", things[k])? }
+    chooses("label:has(#own)", "own", "seed0")?
+    presses_text()?
+    types("sau")?
+    same("three letters", Browser.ask(WORD)?, "sau[cer]")?
+    same("right after a key", Browser.ask(SHOWN)?, "it thinks")?
+    for (key, word) in [("Tab", "saucer"), ("Shift+Tab", "sau[cer]"), ("Tab", "saucer")] { Browser.key(key)?; same(key, Browser.ask(WORD)?, word)? }
+    thinks()?
+    agrees("a word that was finished with Tab", "the saucer ")?
+    Browser.key("Tab")?
+    same("when the focus is somewhere else", Browser.ask(WORD)?, "saucer")?
+    presses_text()?
+    same("back in the text", Browser.ask(WORD)?, "sau[cer]")?
+    presses("web-gpt >>> .accept")?
+    same("the offer pressed", Browser.ask(WORD)?, "saucer")?
+    presses_text()?
+    for _ in 0u64..3 { Browser.key("Backspace")? }
+    same("all deleted", Browser.ask("$WORD+getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.nothing')).opacity")?, "1")?
+    // Another word, on a page that is rude to everything in it.
+    let _ = Browser.ask("document.head.append(Object.assign(document.createElement('style'),{textContent:'span{font:40px Arial!important;letter-spacing:9px!important;padding:9px!important}*{--sky:7;--n0:red}'}))")?
+    types("zebra")?
+    same("a word that isn't on the list", Browser.ask(WORD)?, "zebra")?
+    thinks()?
+    let said = Browser.ask(SHOWN)?
+    if !said.starts_with("the zebra ") { fail Wrong { why: "about a zebra it says `$said`" } }
 }
