@@ -203,10 +203,25 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     }
     chooses("#s0", "s0", "seed0")?
     let things = ["the cow ", "the farmer ", "the balloon ", "the robot ", "a cactus ", "the truck ", "the spec ", "blood "]
-    for k in 0..things.len() { chooses("label:has(#thing$k)", "thing$k", "seed0-$k")?; agrees("thing $k", things[k])? }
+    for k in 0..things.len() {
+        chooses("label:has(#thing$k)", "thing$k", "seed0-$k")?
+        agrees("thing $k", things[k])?
+        // It sets out from its button, and leaves a ghost there.
+        let way = "(()=>{const r=document.querySelector('web-gpt').shadowRoot,m=e=>{const b=e.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]},a=m(r.querySelector('.thing$k>*')),b=m(r.querySelector('#thing$k+*'));return Math.hypot(a[0]-b[0],a[1]-b[1])<12})()"
+        same("thing $k is at its button", Browser.ask(way)?, "true")?
+        passes(750)?
+        same("thing $k has left its button", Browser.ask(way)?, "false")?
+        same("the ghost of thing $k", Browser.ask("getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('#thing$k+*')).opacity")?, "0.32")?
+    }
+    // Its name pops up under the mouse.
+    let popup = "getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('label:has(#thing1)'),'::after').visibility"
+    same("no popup yet", Browser.ask(popup)?, "hidden")?
+    let (px, py) = middle("document.querySelector('web-gpt').shadowRoot.querySelector('label:has(#thing1)')")?
+    Browser.mouse(.Moves, px, py)?
+    until("the popup", popup, "visible")?
     // It sits still for a moment and then flies, so within one round there has to be a time when it's far up.
     let far = 0u64
-    for _ in 0u64..9 { passes(1000)?; far = std.num.max(far, std.num.parse_u64(Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot,y=q=>r.querySelector(q).getBoundingClientRect().y;return Math.max(0,Math.round(y('.home')-y('.taken')))})()")?) ?? 0) }
+    for _ in 0u64..9 { passes(1000)?; far = std.num.max(far, std.num.parse_u64(Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot,y=q=>r.querySelector(q).getBoundingClientRect().y;return Math.max(0,Math.round(y('.home')-y('.thing7')))})()")?) ?? 0) }
     if far < 100 { fail Wrong { why: "the last one is only taken $far pixels up" } }
     chooses("label:has(#own)", "own", "seed0")?
     presses_text()?
