@@ -70,3 +70,24 @@ test "the page that did the most isn't the one with the most in each other" {
     let f = from_trace("[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":2,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"X\",\"name\":\"Task\",\"pid\":1,\"tid\":1,\"ts\":1000,\"dur\":600},{\"ph\":\"X\",\"name\":\"Layout\",\"pid\":1,\"tid\":1,\"ts\":1050,\"dur\":500},{\"ph\":\"X\",\"name\":\"Other\",\"pid\":2,\"tid\":1,\"ts\":1000,\"dur\":900}]")?
     assert took(f, "Other") == 900 && took(f, "Task") == 0
 }
+
+fn chrome(events: [(str, u64, u64)]) -> str {
+    let out = "[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}}"
+    for (name, from, took) in events { out.push(",{\"ph\":\"X\",\"name\":\"$name\",\"pid\":1,\"tid\":1,\"ts\":$from,\"dur\":$took}") }
+    "$out]"
+}
+
+test "an inner one that seems to end a little late doesn't swallow what comes after" {
+    let f = from_trace(chrome([("A", 1000, 100), ("Inner", 1050, 60), ("B", 1105, 500), ("C", 1605, 500)]))?
+    assert took(f, "A") == 100 && took(f, "Inner") == 50 && took(f, "B") == 500 && took(f, "C") == 500 && f.calls[0].took == 1100
+}
+
+test "a recording can begin at nought" {
+    let f = from_trace(chrome([("A", 0, 500), ("B", 600, 100)]))?
+    assert f.all == 700 && f.calls[0].took == 600
+}
+
+test "a report may have any letter at the start of a line" {
+    let f = from_sample(REPORT.replace("Call graph:", "— über\nCall graph:"))?
+    assert f.all == 10 && f.calls[0].took == 6
+}

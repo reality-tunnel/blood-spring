@@ -131,6 +131,7 @@ layer Chrome(move tab: Tab): Browser needs { std.sys.Net, std.sys.Poll, std.sys.
     fn key(name: str) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.key(name)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn sees() -> Vec<u8> fails { Wrong } { held.with(|mut t: Tab| -> Result<Vec<u8>, Wrong> { try { .Ok(t.sees()?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn sized(wide: u64, high: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.wide = wide; t.high = high }) }
+    fn readies() fails { Wrong } { }
     fn records() fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.records()?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn recorded() -> flame.Flame fails { Wrong } { held.with(|mut t: Tab| -> Result<flame.Flame, Wrong> { try { .Ok(t.recorded()?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn slows(times: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.slow = times }) }

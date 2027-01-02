@@ -13,7 +13,7 @@ fn does(step: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     match words.before {
         "press" => presses(words.after)?
         "key" => Browser.key(words.after)?
-        "type" => for i in 0..words.after.len() { Browser.key(words.after[i..i + 1].clone())? }
+        "type" => { let from: u64 = 0; while from < words.after.len() { let to = from + 1; while !words.after.is_char_boundary(to) { to += 1 }; Browser.key(words.after[from..to].clone())?; from = to } }
         "wait" => std.sys.Clock.sleep(std.time.millis(std.num.parse_i64(words.after) catch { _ => fail Wrong { why: "`${words.after}` isn't a number of milliseconds" } }))
         _ => fail Wrong { why: "nobody knows how to ${words.before}" }
     }
@@ -28,15 +28,17 @@ const LIVES: str = "lives()"
 fn watches(url: str, ready: str, doing: str) -> flame.Flame needs { Browser, std.sys.Clock } fails { Wrong } {
     Browser.opens(url)?
     for s in steps(ready) { does(s)? }
+    Browser.readies()?
     let _ = Browser.ask(LIVES)?
     // What began with the clock has nothing to do with the steps.
     std.sys.Clock.sleep(std.time.millis(600))
     Browser.records()?
     // Somebody has to stop it in any case.
     let end: Result<str, Wrong> = try { for s in steps(doing) { does(s)? }; .Ok("") } catch { Wrong { why, away } => .Err(Wrong { why, away }) }
-    let f = Browser.recorded()?
+    let f: Result<flame.Flame, Wrong> = try { .Ok(Browser.recorded()?) } catch { Wrong { why, away } => .Err(Wrong { why, away }) }
+    // If a step went wrong, that is the reason, and not that nothing was recorded.
     let _ = end?
-    f
+    f?
 }
 
 /// What the library says about two pages, in words. The times are of work, and not of waiting.
@@ -137,12 +139,12 @@ fn says(words: [str]) -> str needs { std.sys.Process } fails { Wrong } {
 fn report() -> str needs { std.sys.Process } { "/tmp/blood-spring-press-${std.sys.Process.pid()}.sample" }
 
 /// Starts to look at the page every millisecond, and comes back once it does.
-fn samples(at: str) -> u64 needs { http.Client, std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
-    let who = whose(at)?
+fn samples(who: u64) -> u64 needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
     let file = report()
     cleans()
-    // It tells on its way that it has begun, and a file can be read while it goes on.
-    let child = helper("/bin/sh", ["-c", "exec /usr/bin/sample $who 120 1 -mayDie -file $file.txt > $file.log 2>&1"])?
+    // It tells on its way that it has begun, and a file can be read while it goes on. Whoever stops us with Ctrl-C
+    // stops it too.
+    let child = helper("/bin/sh", ["-c", "exec /usr/bin/sample $who 120 1 -mayDie -file $file.txt > $file.log 2>&1"], false)?
     let pid = match child.detach() {
         .Ok(pid) => pid.to_u64()
         .Err(e) => { let std.sys.IoDetachError { child: left, .. } = e; left.abort(); fail Wrong { why: "sample doesn't go on by itself" } }

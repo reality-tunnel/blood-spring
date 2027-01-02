@@ -11,6 +11,7 @@ layer Says(answers: [str], move asked: std.sync.Atomic<u64>): Browser {
     fn key(_name: str) fails { Wrong } { }
     fn sees() -> Vec<u8> fails { Wrong } { [] }
     fn sized(_wide: u64, _high: u64) fails { Wrong } { }
+    fn readies() fails { Wrong } { }
     fn records() fails { Wrong } { }
     fn recorded() -> flame.Flame fails { Wrong } { flame.Flame { calls: [flame.Call { name: "all", up: 0, took: 500 }], all: 1000, each: 1000.0 } }
     fn slows(_times: u64) fails { Wrong } { }
@@ -39,4 +40,8 @@ test "only what can be reached is pressed" {
         presses(".key") catch { Wrong { why, .. } => { said = why } }
         assert said == "`d.querySelector(\".key\")` can't be pressed: something else is in front"
     }
+}
+
+test "a word is typed letter by letter, and not byte by byte" {
+    provide { std.sys.Clock.Test, Says([""], std.sync.Atomic.new(0)) } { does("type café 🐄")? }
 }

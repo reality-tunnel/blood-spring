@@ -40,18 +40,30 @@ fn burns(site: str, args: [str]) needs { Browser, std.sys.Clock, std.sys.Fs, std
     w.draws(seen, Browser.name())?
 }
 
-/// The same in Safari, in one window, as a new one always has a process of its own anyway.
+/// The same in Safari. Each round has a window of its own, as a new one comes to the front, and a round in which somebody got in
+/// the way is done once more.
 fn burns_safari(site: str, args: [str], port: u64) needs { std.sys.Process, http.Client, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    let w = Watch.of(args)?
     let child = helper("/usr/bin/safaridriver", ["-p", "$port"])?
-    let end: Result<str, str> = try {
+    let end: Result<Seen, str> = try {
         answers("http://127.0.0.1:$port/status")?
-        let at = window("http://127.0.0.1:$port")?
-        let done: Result<str, str> = try { provide { Safari(at) } { burns(site, args)? }; .Ok("") } catch { Wrong { why, .. } => .Err(why) }
-        let _ = http.Client.delete(at) catch { _ => fail Wrong { why: "Safari's window doesn't close" } }
-        done
+        let seen = w.nothing()
+        let (round, away) = (0u64, 0u64)
+        while round < w.rounds {
+            let at = window("http://127.0.0.1:$port")?
+            let more = seen.clone()
+            let done: Result<bool, str> = try { provide { Safari(at) } { w.round(mut more, site, round)? }; .Ok(true) } catch { Wrong { why, away: gone } => if gone { .Ok(false) } else { .Err(why) } }
+            let _ = http.Client.delete(at) catch { _ => fail Wrong { why: "Safari's window doesn't close" } }
+            match done {
+                .Ok(good) => if good { seen = more; round += 1 } else { away += 1; std.sys.Stdio.eprintln("Safari's window wasn't in front, so that round doesn't count") }
+                .Err(why) => fail Wrong { why }
+            }
+            if away > w.rounds + 9 { fail Wrong { why: "Safari's window never stays in front. Please leave it alone for a minute" } }
+        }
+        .Ok(seen)
     } catch { Wrong { why, .. } => .Err(why) }
     child.abort()
-    if end is .Err(why) { fail Wrong { why } }
+    match end { .Ok(seen) => w.draws(seen, "Safari")?, .Err(why) => fail Wrong { why } }
 }
 
 /// Each time in a window of its own, as a new one comes to the front. If somebody gets in the way, that time doesn't count, and
@@ -83,10 +95,10 @@ fn in_safari(site: str, times: u64, port: u64, only: str) -> u64 needs { std.sys
     match bad { .Ok(n) => n, .Err(why) => fail Wrong { why } }
 }
 
-fn helper(program: str, args: [str]) -> std.sys.IoChild needs { std.sys.Process } fails { Wrong } {
+fn helper(program: str, args: [str], alone: bool = true) -> std.sys.IoChild needs { std.sys.Process } fails { Wrong } {
     let c = std.sys.command(program)
     for a in args { c.args.push(a.clone()) }
-    std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: false }) catch { _ => fail Wrong { why: "$program can't be started" } }
+    std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: alone, reset_sigpipe: false }) catch { _ => fail Wrong { why: "$program can't be started" } }
 }
 
 /// Waits until somebody is there.

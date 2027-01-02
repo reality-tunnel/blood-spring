@@ -33,6 +33,8 @@ pub service Browser {
     fn sees() -> Vec<u8> fails { Wrong };
     /// How large the page is from the next one on.
     fn sized(wide: u64, high: u64) fails { Wrong };
+    /// Gets ready to record the page that is open, while its clock is still held: then it is easiest to find.
+    fn readies() fails { Wrong };
     /// Begins to write down all that the page works on.
     fn records() fails { Wrong };
     /// Stops that, and gives what it was.
@@ -68,7 +70,7 @@ fn presses_it(it: str, within: str = "") needs { Browser } fails { Wrong } {
 fn finds(selector: str) -> str {
     let parts = selector.split(" >>> ")
     let out = "d.querySelector(${quoted(parts[0])})"
-    for p in parts[1..parts.len()] { out.push(".shadowRoot.querySelector(${quoted(p)})") }
+    for p in parts[1..parts.len()] { out.push("?.shadowRoot?.querySelector(${quoted(p)})") }
     out
 }
 
@@ -76,10 +78,10 @@ fn finds(selector: str) -> str {
 fn presses(selector: str, within: str = "") needs { Browser } fails { Wrong } { presses_it(finds(selector), within)? }
 
 /// So many milliseconds pass on the page, and none here.
-fn passes(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())a.currentTime+=$ms})()")? }
+fn passes(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())if(ours.has(a))a.currentTime+=$ms})()")? }
 
 /// Lets everything that moves arrive. What goes on forever stays where it is.
-fn rests() needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())try{a.finish()}catch{}})()")? }
+fn rests() needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())if(ours.has(a))try{a.finish()}catch{}})()")? }
 
 /// Waits until `script` comes to `want`, for as long as that takes, unless it never will.
 fn until(what: str, script: str, want: str) needs { Browser, std.sys.Clock } fails { Wrong } {
@@ -99,7 +101,7 @@ fn same(what: str, got: str, want: str) fails { Wrong } { if got != want { fail 
 /// single thing that moves, and with a sky full of stars it does nothing else anymore. What goes by the place of something,
 /// and not by time, is left alone. What moves in a shadow root only tells of it in there. And Safari only knows of something
 /// new that moves once somebody asks how the page looks, so that comes first.
-const HOLDS: str = "(()=>{const seen=new WeakSet(),ours=new WeakSet();window.roots=[document,...[...document.querySelectorAll('*')].map(e=>e.shadowRoot).filter(r=>r)];window.moving=()=>[...new Set(roots.flatMap(r=>r.getAnimations()))].filter(a=>a.timeline===document.timeline);window.holds=()=>{for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const a of moving())if(!seen.has(a)){seen.add(a);if(a.playState!='paused')ours.add(a);a.pause();a.currentTime=0}};window.nudges=()=>{const all=moving().map(a=>[a,a.currentTime]);for(const [a,t] of all)a.currentTime=t+1;for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const [a,t] of all)a.currentTime=t};window.lives=()=>{const all=moving();for(const r of roots)for(const k of ['transitionrun','animationstart'])r.removeEventListener(k,holds,true);window.holds=window.nudges=()=>{};for(const a of all)if(ours.has(a))a.play()};for(const r of roots)for(const k of ['transitionrun','animationstart'])r.addEventListener(k,holds,true);holds()})()"
+const HOLDS: str = "(()=>{const all=r=>[r,...[...r.querySelectorAll('*')].flatMap(e=>e.shadowRoot?all(e.shadowRoot):[])];window.ours=new WeakSet();window.roots=all(document);window.moving=()=>[...new Set(roots.flatMap(r=>r.getAnimations()))].filter(a=>a.timeline===document.timeline);window.holds=()=>{for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const a of moving())if(!ours.has(a)&&a.playState!='paused'){ours.add(a);a.pause();a.currentTime=0}};window.nudges=()=>{const all=moving().filter(a=>ours.has(a)).map(a=>[a,a.currentTime]);for(const [a,t] of all)a.currentTime=t>0?t-1:t+1;for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const [a,t] of all)a.currentTime=t};window.lives=()=>{const all=moving();for(const r of roots)for(const k of ['transitionrun','animationstart'])r.removeEventListener(k,holds,true);window.holds=window.nudges=()=>{};for(const a of all)if(ours.has(a))a.play()};for(const r of roots)for(const k of ['transitionrun','animationstart'])r.addEventListener(k,holds,true);holds()})()"
 
 /// The same question, asked once the page has drawn what was pressed before.
 fn calmly(script: str) -> str { "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>{holds();return ($script)})" }

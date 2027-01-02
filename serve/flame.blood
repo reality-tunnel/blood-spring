@@ -62,7 +62,7 @@ pub fn from_sample(report: str, every: f64 = 1.0) -> Flame fails { Broken } {
     let open: Vec<(u64, u64, u64)> = []
     for line in report.lines() {
         let at: u64 = 0
-        while at < line.len() && " +!:|".contains(line[at..at + 1]) { at += 1 }
+        while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '+' || line.byte(at) == '!' || line.byte(at) == ':' || line.byte(at) == '|') { at += 1 }
         let to = at
         while to < line.len() && line.byte(to) >= '0' && line.byte(to) <= '9' { to += 1 }
         let row = to > at && to < line.len() && line.byte(to) == ' '
@@ -132,20 +132,22 @@ fn from_events(list: std.json.Value, over: u64) -> Flame fails { Broken } {
     if most == 0 { fail Broken { why: "no page did anything in this recording" } }
     let m = Maker.new()
     let open: Vec<(u64, u64, u64)> = []
-    let (first, last) = (0u64, 0u64)
+    let first: Option<u64> = .None
+    let last = 0u64
     for e in events {
         if e.thread != busiest { continue }
-        if first == 0 { first = e.from }
+        if first is .None { first = .Some(e.from) }
         last = std.num.max(last, e.from + e.took)
         while open.len() > 0 && open[open.len() - 1].0 <= e.from { let (_, call, left) = open.pop() ?? (0, 0, 0); m.adds(call, left) }
         let up = if open.is_empty() { 0 } else { open[open.len() - 1].1 }
         // Clocks are read one after the other, so an inner one can seem to end a little later than the outer one.
-        let took = if open.is_empty() { e.took } else { std.num.min(e.took, open[open.len() - 1].2) }
+        let to = if open.is_empty() { e.from + e.took } else { std.num.min(e.from + e.took, open[open.len() - 1].0) }
+        let took = if open.is_empty() { e.took } else { std.num.min(to - e.from, open[open.len() - 1].2) }
         if !open.is_empty() { let k = open.len() - 1; open[k].2 -= took }
-        open.push((e.from + e.took, m.call(up, e.name), took))
+        open.push((to, m.call(up, e.name), took))
     }
     while open.len() > 0 { let (_, call, left) = open.pop() ?? (0, 0, 0); m.adds(call, left) }
-    Flame { calls: m.calls.clone(), all: std.num.max(over, last - first), each: 1000.0 }
+    Flame { calls: m.calls.clone(), all: std.num.max(over, last - (first ?? 0)), each: 1000.0 }
 }
 
 /// What kind of work it is, by its name, and the colour for that.

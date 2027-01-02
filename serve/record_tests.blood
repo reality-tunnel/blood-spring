@@ -19,7 +19,7 @@ test "what to do is said in words, and what nobody understands is refused" {
 }
 
 test "a selector goes into a shadow root, and its quotes can't end the script" {
-    assert finds(".a") == "d.querySelector(\".a\")" && finds("x-y >>> [id=\"b\"]") == "d.querySelector(\"x-y\").shadowRoot.querySelector(\"[id=\\\"b\\\"]\")"
+    assert finds(".a") == "d.querySelector(\".a\")" && finds("x-y >>> [id=\"b\"]") == "d.querySelector(\"x-y\")?.shadowRoot?.querySelector(\"[id=\\\"b\\\"]\")"
 }
 
 test "nobody is called faster after too few rounds, or with too much noise" {
