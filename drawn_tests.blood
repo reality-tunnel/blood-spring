@@ -80,3 +80,15 @@ test "a drawing that can't be is refused with its reason" {
     ]
     for (all, colours, why) in cases { assert why_not(all, colours).contains(why) }
 }
+
+test "a melting sign still has all its pixels, drops hang below it, and an arch stays open" {
+    let codes = SIGNS.split(" ")
+    for i in 0..codes.len() {
+        let g = melted(i, codes[i])
+        let bytes = std.bytes.of_str(codes[i])
+        for y in 0..9u64 { for x in 0..5u64 { if (digit(bytes[y]) >> (4 - x)) % 2 == 1 { assert g.on[(y + 1) * FINE + FINE / 2][x * FINE + FINE] } } }
+    }
+    // The middle of an `n`, and the same sign without drops.
+    let n = melted(77, codes[77])
+    assert codes[77] == "00UHHHH00" && !n.on[6 * FINE][3 * FINE] && n.on[9 * FINE].contains(true)
+}

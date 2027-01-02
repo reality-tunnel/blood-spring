@@ -124,7 +124,7 @@ pub fn Tokens.font(t: Tokens, shows: Shows) -> Vec<u8> fails { page.Broken } {
     let at = 2 + 2 * n
     for r in rules { if at > 65535 { fail page.Broken { why: "these are too many tokens for one font" } }; two(mut b, at.to_i64()); at += r.len() }
     for r in rules { adds(mut b, r) }
-    finished(g, bases, layers, BOXES, b)?
+    finished(g, bases, layers, BOXES, [(0x47535542, b)], -2 * PIXEL)?
 }
 
 /// A font that shows tokens, and a class of the same name for the text that has it.
