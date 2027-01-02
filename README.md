@@ -15,11 +15,7 @@ blood-spring lets you write web pages in [Blood](https://github.com/anomalyco/bl
 
 <a href="https://reality-tunnel.github.io/blood-spring/radio.html"><picture><source media="(prefers-color-scheme: light)" srcset="assets/radio-day.jpg"><img src="assets/radio-night.jpg" alt="A radio mast at the sea sends out a song. Each star in the sky plays what the mast sent a moment ago. Click to hear it." width="100%"></picture></a>
 
-**[radio](https://reality-tunnel.github.io/blood-spring/radio.html)** · **[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[a GPT that abducts a cow](https://reality-tunnel.github.io/blood-spring/roswell.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
-
-<img src="assets/tokens.svg" alt="Words are typed, and a font turns them into coloured tokens. Then it shows the number of each token." width="100%">
-
-A GPT doesn't read letters, it reads tokens. This is a font that does the same: its ligatures are the tokenizer. In a page you can type into it.
+**[radio](https://reality-tunnel.github.io/blood-spring/radio.html)** · **[hang](https://reality-tunnel.github.io/blood-spring/hang.html)** · **[dream](https://reality-tunnel.github.io/blood-spring/)** · **[CSS that writes CSS](https://reality-tunnel.github.io/blood-spring/finish.html)** · **[roswell](https://reality-tunnel.github.io/blood-spring/roswell.html)** · **[pong](https://reality-tunnel.github.io/blood-spring/pong.html)** · **[cards](https://reality-tunnel.github.io/blood-spring/cards.html)** · **[trailer](https://reality-tunnel.github.io/blood-spring/trailer.html)**
 
 ## Give this to your agent
 
@@ -38,6 +34,8 @@ The comments are the docs. Start with page.blood, then what you need:
   paint.blood   colours on springs
   drawn.blood   a font in which words are drawings: type cow and there is one. And one that melts
   tokens.blood  a font that reads in tokens, like a GPT
+  wordfont.blood  a font that makes each word its own width, so that CSS can tell what was typed
+  sfnt.blood    the tables of a font file, for a font of your own
   machine.blood numbers that go on by themselves, for games
   throw.blood   things to grab and throw
   liquid.blood  a tank of something
