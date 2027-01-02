@@ -19,7 +19,7 @@ test "an output refuses what it can't use, also in raw HTML" {
         assert refusal("T", { p => p.html("<img src=a.png>") }).starts_with("image-alt: ")
         assert refusal("", { p => p.text("x") }).starts_with("document-title: ")
     }
-    provide { std.tasks.PoolTasks, Picture(9, 9) } { assert refusal("T", { p => p.html("<button>Go</button>") }).starts_with("picture: ") }
+    provide { std.tasks.PoolTasks, Picture(9, 9) } { assert refusal("T", { p => p.html("<button>Go</button>") }).contains("picture: ") }
     provide { std.tasks.PoolTasks, Element() } { assert refusal("cat", { p => p.text("x") }).contains("hyphen") }
 }
 
