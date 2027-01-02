@@ -75,7 +75,7 @@ fn hand(what: str) -> str { "{\"type\":\"pointer\",\"id\":\"mouse\",\"parameters
 
 /// Does something with a hand, if Safari is listening. It only looks at its rules again when something moves, and then a
 /// press can go unnoticed on a page that stands still. So once the page has heard of it, everything is moved a little and put
-/// back: no time has passed then. While somebody records, the page moves by itself, and that would only be in the way.
+/// back: no time has passed then. What the page has ended by that stays ended, or it would begin anew. While somebody records, the page moves by itself, and that would only be in the way.
 fn acts(at: str, recorded: bool, what: str) needs { http.Client } fails { Wrong } {
     in_front(at)?
     sends("$at/actions", "{\"actions\":[$what]}")?
