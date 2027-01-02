@@ -1,0 +1,55 @@
+namespace markup
+
+@derive(markup.Html, markup.Picture)
+pub shareable service Cows {
+    /// <figure>
+    ///   <img src="cow.png" alt="$what"/>
+    ///   <figcaption>$what is gone, for $$5</figcaption>
+    /// </figure>
+    fn abducts(what: str) -> str;
+    /// <p class="a $class">über $a$b</p>
+    fn both(a: str, b: str, class: str) -> str;
+}
+
+@derive(markup.Html)
+pub service Buttons {
+    /// <button>Abduct $what</button>
+    fn abducts(what: str) -> str;
+    /// <a href="https://example.com/$where">There</a>
+    fn goes(where: str) -> str;
+}
+
+test "a word that stands for what is filled in is none of the words there" { assert stand_in("<p id=word0>") == "wordx" && stand_in("<p>") == "word" }
+
+test "what is filled in stays text, wherever it stands" {
+    provide { Cows.Html(), Buttons.Html() } {
+        let html = Cows.abducts("a <b>\"cow\"</b>")
+        assert html.contains("alt=\"a &lt;b&gt;&quot;cow&quot;&lt;/b&gt;\"") && html.contains("<figcaption>a &lt;b&gt;") && html.contains("for $$5<")
+        assert Cows.both("1", "2", "x") == "<p class=\"a x\">über 12</p>"
+        assert Buttons.abducts("it") == "<button>Abduct it</button>" && Buttons.goes("x\" onclick=\"y") == "<a href=\"https://example.com/x&quot; onclick=&quot;y\">There</a>"
+    }
+    provide { Cows.Picture() } { assert Cows.both("1", "2", "x") == "<p class=\"a x\">über 12</p>" }
+}
+
+fn why_not(text: str, names: [str]) -> str { try { places(text, pieces(text, names)?, names)?; "" } catch { std.meta.Refused { reason, .. } => reason } }
+
+test "nothing can be filled in where it could become something else" {
+    for (text, why) in [
+        ("<p>$$a</p>", ""), ("<p class=\"$$a\">$$a</p>", ""), ("<a href=\"#$$a\">x</a>", ""), ("<a href=\"/cows/$$a\">x</a>", ""), ("<img src=\"$$a\">", ""), ("<style>b{}</style><p>$$a", "")
+        ("<p class=$$a>", "double quotes"), ("<p class='$$a'>", "double quotes"), ("<$$a>", "double quotes")
+        ("<a href=\"$$a\">x</a>", "address"), ("<a HREF = \"$$a\">x</a>", "address"), ("<a href=\"java$$a\">x</a>", "address"), ("<iframe src=\"$$a\">", "address"), ("<button formaction=\"$$a\">", "address")
+        ("<iframe srcdoc=\"<p>$$a\">", "page in an attribute"), ("<style>$$a</style>", "style sheet"), ("<p>x</p><style>b{}</style><style>$$a</style>", "style sheet")
+        // Quotes that are none, and words that look like something else.
+        ("<p title='\"' class=$$a>", "double quotes"), ("<!-- \" --><p class=$$a>", "double quotes"), ("<p a\"b=$$a>", "double quotes"), ("<!-- $$a -->", "comment"), ("<!-- > \" $$a -->", "comment")
+        ("<p data-action=\"$$a\">x</p>", ""), ("<style-card>$$a</style-card>", ""), ("<p title=\"<style\">$$a</p>", ""), ("a < b $$a", ""), ("<style media=\"x\">b{}$$a", "style sheet"), ("<p title='x>'>$$a</p>", ""), ("<object data=\"$$a\">", "address")
+        ("<p>$$b</p>", "no parameter `b`"), ("5 $$", "a dollar is written `$$$$`"), ("$$5", "a dollar is written `$$$$`"), ("<p a=b=\"$$a>", "double quotes"), ("<p class=x$$a>", "double quotes"), ("<style/>$$a", "style sheet"), ("<p>x</p>\n<p>y</p>\n<b class=$$a>", "in line 3: `<b class=$$a>`")
+    ] {
+        let said = why_not(text, ["a"])
+        assert said.contains(why) && (why != "" || said == "")
+    }
+}
+
+test "a page can have it in it" {
+    let (html, _) = provide { std.tasks.PoolTasks, page.Web, Cows.Html() } { page.write("Cows") { p => p.html(Cows.abducts("a cow")) }? }
+    assert html.contains("alt=\"a cow\"")
+}

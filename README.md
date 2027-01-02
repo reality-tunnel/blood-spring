@@ -28,6 +28,7 @@ The comments are the docs. Start with page.blood, then what you need:
   output.blood  what comes out: a page, an element for any other page, or a picture for a README. What it can't do is a compile error
   rules.blood   what has to be true for people who can't see, hear or hold a mouse. A page that breaks one isn't written
   component.blood  custom elements without script
+  markup.blood  HTML of your own that the compiler reads: a picture without a description doesn't compile
   time.blood    what happens by itself, and any motion you can calculate
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs
