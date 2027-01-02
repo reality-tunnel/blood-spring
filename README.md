@@ -32,6 +32,7 @@ The comments are the docs. Start with page.blood, then what you need:
   time.blood    what happens by itself, and any motion you can calculate
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs
+  drawn.blood   a font in which words are drawings: type cow and there is one
   machine.blood numbers that go on by themselves, for games
   throw.blood   things to grab and throw
   liquid.blood  a tank of something
