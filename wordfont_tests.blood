@@ -65,9 +65,25 @@ test "another program finds the font in order, and the signs in it" {
     let bytes = some().font()?
     text.font.verify_checksums(bytes)?
     let face = text.font.Face.from_bytes(bytes)?
-    assert face.glyph_count().to_u64() == LISTED + some().starts.len()
+    assert face.glyph_count().to_u64() == LISTED + 2 * some().starts.len()
     // a, z, A, Z, and a space, 0 and ~.
-    for (sign, glyph) in [(97u32, TYPED), (122, TYPED + 25), (65, TYPED), (90, TYPED + 25), (32, ENDED), (48, ENDED), (126, ENDED)] {
+    for (sign, glyph) in [(97u32, TYPED), (122, TYPED + 25), (65, TYPED), (90, TYPED + 25), (32, SPACE), (160, SPACE), (48, ENDED), (126, ENDED)] {
         assert face.glyph_id(sign) == .Some(text.font.GlyphId.from_u16(glyph.to_u16()))
     }
+}
+
+test "every two words have a width of their own, behind all that is spelled, and it fits in the line" {
+    let l = some()
+    let face = text.font.Face.from_bytes(l.font()?)?
+    let wide = [face.advance_width(.from_u16(g.to_u16())).to_u64() for g in 0..l.again() + l.starts.len()]
+    let last = 4 * PAIRS - 1
+    for w in 0..l.words.len() {
+        // What the space and the first word become, and nothing or a beginning of the second.
+        let first: u64 = 0
+        for g in far_out(w) { first += if g >= FEW && g < MANY { wide[g] } else { (g - MANY) * wide[WIDEST] } }
+        assert first > last && first == 4 * (PAIRS + w * EACH)
+        last = first
+        for s in 0..l.starts.len() { let here = first + wide[LISTED + s]; assert here >= last + 4; last = here; assert wide[l.again() + s] == 0 }
+    }
+    assert last / 4 + 10 < LINE
 }
