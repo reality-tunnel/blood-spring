@@ -35,7 +35,7 @@ fn draw(m: dream.Mind) -> str needs { std.tasks.Tasks, page.Output } fails { pag
         for k in 0..TONES { p.glow(".tone$k", 1.2, "fill", [page.mix(page.mix("#5c0812", "#9c1020", k.to_f64() / 4.0), "#ff5a3c", flush(i.to_f64() / 120.0)) for i in 0u64..121]) }
         p.css(dream.MELTS)
         p.tag("p.dream.bleeds") { p =>
-            p.put("em", "fn ")
+            p.html(m.given())
             p.html(m.letters_to_come())
         }
     }?
