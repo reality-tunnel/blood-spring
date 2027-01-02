@@ -171,21 +171,39 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     // It may have begun to think before its width was known.
     thinks()?
     same("at first", Browser.ask(SHOWN)?, "returns the node thing")?
-    // The text has the focus from the start, and the show goes on until the first letter.
-    let home = "(()=>{const r=document.querySelector('web-gpt').shadowRoot;return (document.activeElement===document.querySelector('[contenteditable]'))+' '+getComputedStyle(r.querySelector('.taken')).animationDuration})()"
-    same("nobody has typed", Browser.ask(home)?, "true 9s")?
+    // The text has the focus from the start. An empty box waits there, and the saucer leaves it alone.
+    let waits = "(()=>{const b=document.querySelector('web-gpt').shadowRoot.querySelector('.nothing');return (document.activeElement===document.querySelector('[contenteditable]'))+' '+getComputedStyle(b).opacity+' '+Math.round(b.getBoundingClientRect().height)})()"
+    for _ in 0u64..4 { same("nobody has typed", Browser.ask(waits)?, "true 1 36")?; passes(2000)? }
     types("s")?
-    same("the first letter", Browser.ask(home)?, "true 0s")?
+    same("the first letter", Browser.ask(waits)?, "true 0 36")?
     Browser.key("Backspace")?
-    same("and without it", Browser.ask(home)?, "true 9s")?
+    same("and without it", Browser.ask(waits)?, "true 1 36")?
+    // A click near the edge of the box is one into the text, too.
+    let _ = Browser.ask("document.activeElement.blur()")?
+    let edge = Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot.querySelector('.nothing').getBoundingClientRect();return Math.round(r.right-5)+' '+Math.round(r.y+r.height/2)})()")?.split(" ")
+    let (x, y) = (std.num.parse_u64(edge[0]) ?? 0, std.num.parse_u64(edge[1]) ?? 0)
+    Browser.mouse(.Moves, x, y)?
+    let _ = Browser.ask("1")?
+    for does in [Mouse.Moves, .Downs, .Ups] { Browser.mouse(does, x, y)? }
+    same("the edge of the box was clicked", Browser.ask(waits)?, "true 1 36")?
+    // What is marked is gone with the next letter.
+    types("saucer")?
+    let _ = Browser.ask("getSelection().selectAllChildren(document.querySelector('[contenteditable]'))")?
+    types("cow")?
+    same("typed over what was marked", Browser.ask(WORD)?, "cow")?
+    for _ in 0u64..3 { Browser.key("Backspace")? }
     // Each stop of the dial, and its first three messages.
     for stop in 0u64..5 {
         chooses("#s$stop", "s$stop", "seed$stop")?
         for message in 1u64..4 { agrees("stop $stop, message $message", "")?; passes(7000)? }
     }
     chooses("#s0", "s0", "seed0")?
-    let things = ["long cat ", "the farmer ", "the balloon ", "the robot ", "a cactus ", "the truck ", "the spec ", "blood "]
+    let things = ["the cow ", "the farmer ", "the balloon ", "the robot ", "a cactus ", "the truck ", "the spec ", "blood "]
     for k in 0..things.len() { chooses("label:has(#thing$k)", "thing$k", "seed0-$k")?; agrees("thing $k", things[k])? }
+    // It sits still for a moment and then flies, so within one round there has to be a time when it's far up.
+    let far = 0u64
+    for _ in 0u64..9 { passes(1000)?; far = std.num.max(far, std.num.parse_u64(Browser.ask("(()=>{const r=document.querySelector('web-gpt').shadowRoot,y=q=>r.querySelector(q).getBoundingClientRect().y;return Math.max(0,Math.round(y('.home')-y('.taken')))})()")?) ?? 0) }
+    if far < 100 { fail Wrong { why: "the last one is only taken $far pixels up" } }
     chooses("label:has(#own)", "own", "seed0")?
     presses_text()?
     types("sau")?
