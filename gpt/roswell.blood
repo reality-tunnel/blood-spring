@@ -156,13 +156,13 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
     let the = [m.letters.find("t")?, m.letters.find("h")?, m.letters.find("e")?, gap]
     let replies = written(m, list)
     let hull = plates((m.p.len() + dream.WIDE - 1) / dream.WIDE)
-    page.write("<web-gpt>🐄</web-gpt>") { p =>
+    page.write("GPT CSS: Invasion of the Web Components") { p =>
         p.icon(ICON, "icon.png")
         p.share("A CSS GPT web component, no JS. Trained on the web components spec and the Air Force's Roswell report. Whatever you put between its tags gets abducted.", "${dream.SITE}roswell.html", "${dream.SITE}share-roswell.jpg")
         p.excuses("button-name", "the style sheet names it, with the word that it would finish")
         p.css(PAGE)
         p.tag("main") { p =>
-            p.component("web-gpt", "<span contenteditable=plaintext-only role=textbox aria-label=\"What gets abducted: an emoji, or a word\" spellcheck=false></span>") { p =>
+            p.component("web-gpt", "<span contenteditable=plaintext-only autofocus role=textbox aria-label=\"What gets abducted: an emoji, or a word\" spellcheck=false></span>") { p =>
                 p.css("/* ${m.p.len()} numbers, trained in Blood on the specification of web components and the Air Force's saucer files. No script. */")
                 p.css(LOOK)
                 p.css(m.alphabet().replace("\"\\a0\"", "\" \""))
@@ -235,7 +235,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                             }
                             p.tag("p.code[aria-hidden=true]") { p =>
                                 p.put("span", "<web-gpt>")
-                                p.tag("span") { p => p.tag("span.taken") { p =>
+                                p.tag("span.home") { p => p.tag("span.taken") { p =>
                                     p.put("span.nothing", "🐄")
                                     for k in 0..wordfont.LONGEST { p.html("<span class=\"letter l$k\"></span>") }
                                     for k in 0..taken.len() { p.put("span.thing$k", taken[k].sign) }
@@ -300,8 +300,15 @@ const LOOK: str = "
 /* It stays home while someone is at the code, so that it can be caught. Safari 26 overlooks a hover in `:has()`, and only
    what can be touched counts for that of the row, which the reply can't. */
 .hearing { pointer-events: none }
-.row:hover :is(.taken, .typed), .row:has(.typed:focus-within) :is(.taken, .typed) { animation: none }
-.sight:has(#own:checked) .row:is(:hover, :has(.typed:focus-within)) .taken { border-radius: 6px; background: #f0ffb433 }
+.row:hover :is(.taken, .typed), .row:has(.typed:focus-within) .typed { animation: none }
+/* The text has the focus from the start, and the show goes on until the first letter: `.done` is as wide as the word's number. */
+@container done (width > .5px) {
+  .row:has(.typed:focus-within) .taken { animation: none }
+  .sight:has(#own:checked) .row:has(.typed:focus-within) .taken { border-radius: 6px; background: #f0ffb433 }
+  /* The reply stays while someone types. */
+  .sight:has(.typed:focus-within) b::before { animation: none !important }
+}
+.sight:has(#own:checked) .row:hover .taken { border-radius: 6px; background: #f0ffb433 }
 /* While it thinks the browser can't draw anything new, but what already moves by itself goes on. So the dots always
    move, and only show when they're needed: between a key and the answer, and from the moment a button is pressed.
    Those for a button have their own element, as Chrome lets the mind think again whenever a `:has()` changes on
@@ -317,14 +324,17 @@ const LOOK: str = "
 label:active, .dial input:active::before { background: #f0ffb4aa }
 .aloud { position: absolute; margin: 0 }
 .aloud > span { visibility: hidden }
-/* The reply stays while someone types. */
-.sight:has(.typed:focus-within) b::before { animation: none !important }
 /* What is still missing of a word is there as an offer, for Tab, while someone types. */
 .letter { counter-reset: sign var(--sign); opacity: calc(var(--here) + (1 - var(--here))*var(--offer, 0)) }
 .row:has(.typed:focus-within) .code { --offer: .45 }
 .letter::before { content: counter(sign, letters) }
 /* The real one is somewhere in a very wide word. */
-.sight:has(#own:checked) .row:has(.typed:focus-within) .taken::after { content: ''; position: absolute; top: 7px; right: calc(var(--missing)*1ch - 1px); height: 26px; border-right: 2px solid #f0ffb4; animation: caret 1.1s step-end infinite }
+.sight:has(#own:checked) .row:has(.typed:focus-within) :is(.taken, .home)::after { content: ''; position: absolute; top: 7px; right: calc(var(--missing)*1ch - 1px); height: 26px; border-right: 2px solid #f0ffb4; animation: caret 1.1s step-end infinite }
+/* Before the first letter it waits at home, as what it belongs to may be on its way up. */
+.home { position: relative }
+.sight:has(#own:checked) .row:has(.typed:focus-within) .home::after { right: auto; left: calc(clamp(0, var(--plain) - 70, 1)*100%) }
+@container done (width > .5px) { .sight:has(#own:checked) .row .home::after { display: none } }
+@container done (width < .5px) { .sight:has(#own:checked) .row .taken::after { display: none } }
 @keyframes caret { 50% { opacity: 0 } }
 ::slotted([contenteditable]) { display: inline-block; min-width: 1em; outline: none }
 /* An empty text is 16 pixels wide, a little less than any emoji. Deleting can leave a line break in WebKit, so
