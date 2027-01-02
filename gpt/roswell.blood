@@ -6,19 +6,19 @@ namespace roswell
 const PACE: u64 = 7
 const STOPS: u64 = 5
 
-/// What else can be taken. The GPT's message then starts with the words for it, and it goes on from there.
+/// What else can be taken. `sign` is the word of its picture, see props.blood. The GPT's message then starts with the words for it, and it goes on from there.
 struct Thing { sign: str, name: str, first: str, seeds: [[u64; 4]; 5] }
 
 fn things() -> Vec<Thing> {
     [
-        Thing { sign: "🐄", name: "cow", first: "the cow ", seeds: [[112, 66, 21, 42], [12, 222, 10, 39], [47, 142, 58, 22], [245, 154, 88, 3], [24, 72, 154, 54]] },
-        Thing { sign: "👨‍🌾", name: "farmer", first: "the farmer ", seeds: [[41, 12, 14, 60], [14, 34, 25, 19], [26, 37, 19, 12], [41, 8, 5, 47], [5, 1, 28, 13]] },
-        Thing { sign: "🎈", name: "balloon", first: "the balloon ", seeds: [[29, 12, 17, 55], [43, 72, 57, 18], [3, 54, 47, 48], [64, 126, 80, 186], [3, 93, 252, 48]] },
-        Thing { sign: "🤖", name: "robot", first: "the robot ", seeds: [[12, 73, 41, 8], [76, 136, 59, 47], [31, 185, 99, 47], [7, 47, 15, 31], [1, 28, 5, 16]] },
-        Thing { sign: "🌵", name: "cactus", first: "a cactus ", seeds: [[6, 8, 66, 36], [273, 257, 78, 178], [8, 13, 47, 48], [14, 27, 181, 59], [193, 133, 167, 99]] },
-        Thing { sign: "🛻", name: "truck", first: "the truck ", seeds: [[30, 16, 3, 12], [30, 34, 114, 25], [1, 120, 84, 140], [150, 123, 203, 51], [3, 64, 71, 36]] },
-        Thing { sign: "📄", name: "the specification", first: "the spec ", seeds: [[45, 8, 34, 26], [8, 5, 79, 16], [161, 191, 18, 163], [91, 218, 5, 242], [196, 77, 145, 156]] },
-        Thing { sign: "🩸", name: "blood", first: "blood ", seeds: [[23, 11, 13, 34], [37, 17, 31, 29], [47, 140, 1, 2], [27, 121, 67, 102], [148, 234, 117, 42]] },
+        Thing { sign: "cow", name: "cow", first: "the cow ", seeds: [[112, 66, 21, 42], [12, 222, 10, 39], [47, 142, 58, 22], [245, 154, 88, 3], [24, 72, 154, 54]] },
+        Thing { sign: "farmer", name: "farmer", first: "the farmer ", seeds: [[41, 12, 14, 60], [14, 34, 25, 19], [26, 37, 19, 12], [41, 8, 5, 47], [5, 1, 28, 13]] },
+        Thing { sign: "balloon", name: "balloon", first: "the balloon ", seeds: [[29, 12, 17, 55], [43, 72, 57, 18], [3, 54, 47, 48], [64, 126, 80, 186], [3, 93, 252, 48]] },
+        Thing { sign: "robot", name: "robot", first: "the robot ", seeds: [[12, 73, 41, 8], [76, 136, 59, 47], [31, 185, 99, 47], [7, 47, 15, 31], [1, 28, 5, 16]] },
+        Thing { sign: "cactus", name: "cactus", first: "a cactus ", seeds: [[6, 8, 66, 36], [273, 257, 78, 178], [8, 13, 47, 48], [14, 27, 181, 59], [193, 133, 167, 99]] },
+        Thing { sign: "truck", name: "truck", first: "the truck ", seeds: [[30, 16, 3, 12], [30, 34, 114, 25], [1, 120, 84, 140], [150, 123, 203, 51], [3, 64, 71, 36]] },
+        Thing { sign: "document", name: "the specification", first: "the spec ", seeds: [[45, 8, 34, 26], [8, 5, 79, 16], [161, 191, 18, 163], [91, 218, 5, 242], [196, 77, 145, 156]] },
+        Thing { sign: "blood", name: "blood", first: "blood ", seeds: [[23, 11, 13, 34], [37, 17, 31, 29], [47, 140, 1, 2], [27, 121, 67, 102], [148, 234, 117, 42]] },
     ]
 }
 
@@ -184,6 +184,9 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                 // What is between the tags puts its words into the mind's mouth.
                 for (k, at, sign) in given { p.css(".sight:has(#thing$k:checked) .p$at>b{--typed:$sign}") }
                 p.css(list.rules())
+                p.font("props", props(), PAINT)
+                // A word that is one of them turns into it once its last letter is there.
+                for d in props() { for w in 0..list.words.len() { if list.words[w] == d.word { p.css("${list.done(w)}{.sight:has(#own:checked) .is-${d.word}{display:inline-block}.code .letter{display:none}}") } } }
                 // A word that someone types, too: "the" and the letters. Behind a whole word comes a space, and what
                 // is missing of another is up to the mind.
                 for at in 0..the.len() { p.css(".sight:has(#own:checked) .p$at>b{--typed:calc(min(1,var(--heard-key0))*${the[at] + 1} - 1)}") }
@@ -237,7 +240,8 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                                 p.put("span", "<web-gpt>")
                                 p.tag("span.home") { p => p.html("<span class=nothing></span>"); p.tag("span.taken") { p =>
                                     for k in 0..wordfont.LONGEST { p.html("<span class=\"letter l$k\"></span>") }
-                                    for k in 0..taken.len() { p.put("span.thing$k", taken[k].sign) }
+                                    for d in props() { p.put("span.props.turned.is-${d.word}", d.word) }
+                                    for k in 0..taken.len() { p.put("span.props.thing$k", taken[k].sign) }
                                 } }
                                 p.put("span", "</web-gpt>")
                             }
@@ -250,8 +254,8 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                         p.put("span", "Roswell")
                     }
                     p.div(".things[role=radiogroup][aria-label=What gets abducted]") { p =>
-                        p.html("<label title=\"type your own\"><input type=radio name=thing id=own checked aria-label=\"your own\">✏️</label>")
-                        for k in 0..taken.len() { p.html("<label title=\"${taken[k].name}\"><input type=radio name=thing id=thing$k aria-label=\"${taken[k].name}\">${taken[k].sign}</label>") }
+                        p.html("<label title=\"type your own\"><input type=radio name=thing id=own checked aria-label=\"your own\"><span class=props>pencil</span></label>")
+                        for k in 0..taken.len() { p.html("<label title=\"${taken[k].name}\"><input type=radio name=thing id=thing$k aria-label=\"${taken[k].name}\"><span class=props>${taken[k].sign}</span></label>") }
                     }
                     p.html(DOTS)
                 }
@@ -328,6 +332,9 @@ label:active, .dial input:active::before { background: #f0ffb4aa }
 /* What is still missing of a word is there as an offer, for Tab, while someone types. */
 .letter { counter-reset: sign var(--sign); opacity: calc(var(--here) + (1 - var(--here))*var(--offer, 0)) }
 .row:has(.typed:focus-within) .code { --offer: .45 }
+/* Two pixels of the screen for each of a picture. */
+.props { display: inline-block; font-size: 20px; line-height: 40px; vertical-align: top; white-space: nowrap; translate: 1px 4px }
+.turned { display: none }
 .letter::before { content: counter(sign, letters) }
 /* The real one is somewhere in a very wide word. */
 .sight:has(#own:checked) .row:has(.typed:focus-within) :is(.taken, .home)::after { content: ''; position: absolute; top: 7px; right: calc(var(--missing)*1ch - 1px); height: 26px; border-right: 2px solid #f0ffb4; animation: caret 1.1s step-end infinite }
@@ -375,7 +382,7 @@ input::before { content: ''; width: 12px; height: 12px; border-radius: 50%; back
 input:checked::before { width: 22px; height: 22px; background: #f0ffb4 }
 input:focus-visible { outline: 2px solid #fff; border-radius: 8px }
 .things { position: absolute; z-index: 2; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center }
-.things label { display: grid; place-items: center; width: min(40px, 10.5cqw); height: 44px; border-radius: 8px; font-size: 22px; cursor: pointer }
+.things label { display: grid; place-items: center; width: min(44px, 10.5cqw); height: 44px; border-radius: 8px; font-size: 22px; cursor: pointer }
 .things input { position: absolute; width: 1px; height: 1px; opacity: 0 }
 .things label:has(:checked) { background: #f0ffb433 }
 .things label:has(:focus-visible) { outline: 2px solid #fff }

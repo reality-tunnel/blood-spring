@@ -192,6 +192,10 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     types("cow")?
     same("typed over what was marked", Browser.ask(WORD)?, "cow")?
     for _ in 0u64..3 { Browser.key("Backspace")? }
+    // Some words turn into their picture, but only as a whole.
+    let turned = "(()=>{const r=document.querySelector('web-gpt').shadowRoot,w=q=>r.querySelector(q).getBoundingClientRect().width>0;return [...r.querySelectorAll('.turned')].filter(e=>e.getBoundingClientRect().width>0).map(e=>e.textContent).join()+' '+w('.l0')})()"
+    for (more, shows) in [("bloo", " true"), ("d", "blood false"), ("s", " true")] { types(more)?; same("after `$more`", Browser.ask(turned)?, shows)? }
+    for _ in 0u64..6 { Browser.key("Backspace")? }
     // Each stop of the dial, and its first three messages.
     for stop in 0u64..5 {
         chooses("#s$stop", "s$stop", "seed$stop")?
