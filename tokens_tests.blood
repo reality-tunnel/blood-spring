@@ -28,6 +28,6 @@ test "the font has a glyph, a box and letters for each token" {
         let b = t.font(shows)?
         let n = PLAIN + t.pairs.len()
         let (_, long) = table(b, "hmtx")
-        assert sum(b) == 0xB1B0AFBA && long == 4 * (1 + n + 2 * (n - 1))
+        assert sfnt.sum(b) == 0xB1B0AFBA && long == 4 * (1 + n + 2 * (n - 1))
     }
 }

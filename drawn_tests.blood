@@ -23,7 +23,7 @@ test "the alphabet has all signs, and none of them is empty" {
 
 test "the file adds up, and its tables are in order" {
     let b = font([Drawing { word: "cow", rows: "bb\nw#" }], COLOURS)?
-    assert sum(b) == 0xB1B0AFBA && b.len() % 4 == 0
+    assert sfnt.sum(b) == 0xB1B0AFBA && b.len() % 4 == 0
     let before = ""
     for i in 0..number(b, 4, 2) {
         let at = 12 + 16 * i
@@ -31,7 +31,7 @@ test "the file adds up, and its tables are in order" {
         let (from, long) = table(b, name)
         assert name > before && from % 4 == 0 && from + long <= b.len()
         // That of `head` is from before the whole file was added up, as that goes in there.
-        assert name == "head" || sum(b[from..from + long]) == number(b, at + 4, 4)
+        assert name == "head" || sfnt.sum(b[from..from + long]) == number(b, at + 4, 4)
         before = name
     }
 }

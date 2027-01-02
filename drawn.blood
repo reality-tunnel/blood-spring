@@ -30,15 +30,6 @@ const BELOW: i64 = 150
 /// The glyphs: none, the space, the signs, and then the drawings and their colours.
 const DRAWN: u64 = 96
 
-fn two(mut b: Vec<u8>, x: i64) {
-    let y = ((x % 65536 + 65536) % 65536).to_u64()
-    b.push((y / 256).to_u8())
-    b.push((y % 256).to_u8())
-}
-fn four(mut b: Vec<u8>, x: u64) { two(mut b, (x / 65536 % 65536).to_i64()); two(mut b, (x % 65536).to_i64()) }
-fn words(mut b: Vec<u8>, xs: [i64]) { for x in xs { two(mut b, x) } }
-fn adds(mut b: Vec<u8>, more: [u8]) { for x in more { b.push(x) } }
-
 /// The glyph of a plain sign.
 fn sign(c: u8) -> i64 { c.to_i64() - 31 }
 
@@ -70,14 +61,14 @@ fn Grid.outline(g: Grid) -> Vec<u8> {
     if boxes.is_empty() { return b }
     let (x0, y0, x1, y1) = boxes[0]
     for (l, d, r, u) in boxes { x0 = std.num.min(x0, l); y0 = std.num.min(y0, d); x1 = std.num.max(x1, r); y1 = std.num.max(y1, u) }
-    words(mut b, [boxes.len().to_i64(), x0, y0, x1, y1])
-    for i in 0..boxes.len() { two(mut b, (4 * i + 3).to_i64()) }
-    two(mut b, 0)
+    sfnt.words(mut b, [boxes.len().to_i64(), x0, y0, x1, y1])
+    for i in 0..boxes.len() { sfnt.two(mut b, (4 * i + 3).to_i64()) }
+    sfnt.two(mut b, 0)
     for _ in 0..4 * boxes.len() { b.push(1) }
     let at: i64 = 0
-    for (l, _, r, _) in boxes { for x in [l, l, r, r] { two(mut b, x - at); at = x } }
+    for (l, _, r, _) in boxes { for x in [l, l, r, r] { sfnt.two(mut b, x - at); at = x } }
     at = 0
-    for (_, d, _, u) in boxes { for y in [d, u, u, d] { two(mut b, y - at); at = y } }
+    for (_, d, _, u) in boxes { for y in [d, u, u, d] { sfnt.two(mut b, y - at); at = y } }
     while b.len() % 4 != 0 { b.push(0) }
     b
 }
@@ -88,7 +79,7 @@ struct Glyphs { data: Vec<u8>, starts: Vec<u64>, wide: Vec<(i64, i64)>, most: u6
 fn Glyphs.add(mut g: Glyphs, grid: Grid, wide: i64) {
     let o = grid.outline()
     if o.len() > 0 { g.most = std.num.max(g.most, o[0].to_u64() * 256 + o[1].to_u64()) }
-    adds(mut g.data, o)
+    sfnt.adds(mut g.data, o)
     g.starts.push(g.data.len())
     // Browsers move a glyph so that it starts where this says, whatever its outline says.
     g.wide.push((wide, if o.len() > 0 { o[2].to_i64() * 256 + o[3].to_i64() } else { 0 }))
@@ -136,31 +127,21 @@ fn whole(word: str, before: bool, behind: bool, then: bool) -> Vec<u8> {
     let head = 10 + 2 * n + (if before { 2 } else { 0 }) + (if behind { 2 } else { 0 }) + (if then { 4 } else { 0 })
     // All letters and digits, as OpenType lists them, and then each sign.
     let first = head + 24
-    two(mut b, 3)
-    if before { words(mut b, [1, head]) } else { two(mut b, 0) }
-    two(mut b, n)
-    for i in 0..n { two(mut b, first + 6 * i) }
-    if behind { words(mut b, [1, head]) } else { two(mut b, 0) }
-    if then { words(mut b, [1, 0, 1]) } else { two(mut b, 0) }
-    words(mut b, [2, 3, sign('0'), sign('9'), 0, sign('A'), sign('Z'), 10, sign('a'), sign('z'), 36])
+    sfnt.two(mut b, 3)
+    if before { sfnt.words(mut b, [1, head]) } else { sfnt.two(mut b, 0) }
+    sfnt.two(mut b, n)
+    for i in 0..n { sfnt.two(mut b, first + 6 * i) }
+    if behind { sfnt.words(mut b, [1, head]) } else { sfnt.two(mut b, 0) }
+    if then { sfnt.words(mut b, [1, 0, 1]) } else { sfnt.two(mut b, 0) }
+    sfnt.words(mut b, [2, 3, sign('0'), sign('9'), 0, sign('A'), sign('Z'), 10, sign('a'), sign('z'), 36])
     // To an even four bytes.
-    two(mut b, 0)
-    for c in std.bytes.of_str(word) { words(mut b, [1, 1, sign(c)]) }
+    sfnt.two(mut b, 0)
+    for c in std.bytes.of_str(word) { sfnt.words(mut b, [1, 1, sign(c)]) }
     b
 }
 
-fn lookup(kind: i64, tables: Vec<Vec<u8>>) -> Vec<u8> fails { page.Broken } {
-    let b: Vec<u8> = []
-    words(mut b, [kind, 0, tables.len().to_i64()])
-    let at = 6 + 2 * tables.len()
-    for t in tables {
-        if at > 65535 { fail page.Broken { why: "these are too many words for one font" } }
-        two(mut b, at.to_i64())
-        at += t.len()
-    }
-    for t in tables { adds(mut b, t) }
-    b
-}
+/// The feature that browsers use unless they are told not to: `liga`.
+const LIGATURES: u64 = 0x6C696761
 
 /// Words to drawings. The first lookup finds the whole ones, and the second makes one glyph of their signs.
 fn substitutions(all: [(str, i64)]) -> Vec<u8> fails { page.Broken } {
@@ -176,43 +157,23 @@ fn substitutions(all: [(str, i64)]) -> Vec<u8> fails { page.Broken } {
     for c in firsts {
         let these = [(word.clone(), glyph) for (word, glyph) in all if word.byte(0) == c]
         let set: Vec<u8> = []
-        two(mut set, these.len().to_i64())
+        sfnt.two(mut set, these.len().to_i64())
         let at = 2 + 2 * these.len()
-        for (word, _) in these { two(mut set, at.to_i64()); at += 2 + 2 * word.len() }
+        for (word, _) in these { sfnt.two(mut set, at.to_i64()); at += 2 + 2 * word.len() }
         for (word, glyph) in these {
-            words(mut set, [glyph, word.len().to_i64()])
-            for k in 1..word.len() { two(mut set, sign(word.byte(k))) }
+            sfnt.words(mut set, [glyph, word.len().to_i64()])
+            for k in 1..word.len() { sfnt.two(mut set, sign(word.byte(k))) }
         }
         sets.push(set)
     }
     let join: Vec<u8> = []
-    words(mut join, [1, (6 + 2 * sets.len()).to_i64(), sets.len().to_i64()])
+    sfnt.words(mut join, [1, (6 + 2 * sets.len()).to_i64(), sets.len().to_i64()])
     let at = 6 + 2 * sets.len() + 4 + 2 * sets.len()
-    for s in sets { two(mut join, at.to_i64()); at += s.len() }
-    words(mut join, [1, firsts.len().to_i64()])
-    for c in firsts { two(mut join, sign(c)) }
-    for s in sets { adds(mut join, s) }
-    let (finds, joins) = (lookup(6, chain)?, lookup(4, [join])?)
-    if finds.len() + joins.len() > 65000 { fail page.Broken { why: "these are too many words for one font" } }
-    let b: Vec<u8> = []
-    // Version, then where the scripts, the features and the lookups are. Both scripts have the same one, `liga`.
-    words(mut b, [1, 0, 10, 36, 50])
-    two(mut b, 2)
-    for tag in [0x44464C54u64, 0x6C61746E] { four(mut b, tag); two(mut b, 14) }
-    words(mut b, [4, 0, 0, 65535, 1, 0])
-    two(mut b, 1)
-    four(mut b, 0x6C696761)
-    words(mut b, [8, 0, 1, 0])
-    words(mut b, [2, 6, (6 + finds.len()).to_i64()])
-    adds(mut b, finds)
-    adds(mut b, joins)
-    b
-}
-
-fn sum(b: [u8]) -> u64 {
-    let out: u64 = 0
-    for i in 0..b.len() { out = (out + (b[i].to_u64() << (24 - 8 * (i % 4)))) % 4294967296 }
-    out
+    for s in sets { sfnt.two(mut join, at.to_i64()); at += s.len() }
+    sfnt.words(mut join, [1, firsts.len().to_i64()])
+    for c in firsts { sfnt.two(mut join, sign(c)) }
+    for s in sets { sfnt.adds(mut join, s) }
+    sfnt.exchanges(LIGATURES, [0], [sfnt.lookup(6, chain)?, sfnt.lookup(4, [join])?])?
 }
 
 /// What a drawing is made of: its rows, without what stands left of all of them.
@@ -304,72 +265,45 @@ fn finished(g: Glyphs, bases: [(i64, i64, i64)], layers: [(i64, i64)], colours: 
     for (w, _) in g.wide { widest = std.num.max(widest, w) }
     if widest > 32000 { fail page.Broken { why: "a drawing is too wide for a font" } }
     let head: Vec<u8> = []
-    words(mut head, [1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 3, EM.to_i64(), 0, 0, 0, 0, 0, 0, 0, 0, 0, low, widest, 8 * EM.to_i64(), 0, 8, 2, 1, 0])
+    sfnt.words(mut head, [1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 3, EM.to_i64(), 0, 0, 0, 0, 0, 0, 0, 0, 0, low, widest, 8 * EM.to_i64(), 0, 8, 2, 1, 0])
     let hhea: Vec<u8> = []
-    words(mut hhea, [1, 0, 900, -250, 0, widest, 0, 0, widest, 1, 0, 0, 0, 0, 0, 0, 0, count])
+    sfnt.words(mut hhea, [1, 0, 900, -250, 0, widest, 0, 0, widest, 1, 0, 0, 0, 0, 0, 0, 0, count])
     let maxp: Vec<u8> = []
-    words(mut maxp, [1, 0, count, 4 * g.most.to_i64(), g.most.to_i64(), 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+    sfnt.words(mut maxp, [1, 0, count, 4 * g.most.to_i64(), g.most.to_i64(), 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
     let os2: Vec<u8> = []
-    words(mut os2, [4, 600, 400, 5, 0, 650, 600, 0, 75, 650, 600, 0, 350, 50, 250, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x4E4F, 0x4E45, 64, 32, 126, 900, -250, 0, 900, 250, 0, 1, 0, 0, 500, 700, 0, 32, 20])
+    sfnt.words(mut os2, [4, 600, 400, 5, 0, 650, 600, 0, 75, 650, 600, 0, 350, 50, 250, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x4E4F, 0x4E45, 64, 32, 126, 900, -250, 0, 900, 250, 0, 1, 0, 0, 500, 700, 0, 32, 20])
     let hmtx: Vec<u8> = []
-    for (w, from) in g.wide { words(mut hmtx, [w, from]) }
+    for (w, from) in g.wide { sfnt.words(mut hmtx, [w, from]) }
     let loca: Vec<u8> = []
-    for s in g.starts { four(mut loca, s) }
+    for s in g.starts { sfnt.four(mut loca, s) }
     let cmap: Vec<u8> = []
-    words(mut cmap, [0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 126, -1, 0, 32, -1, -31, 1, 0, 0])
+    sfnt.words(mut cmap, [0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 126, -1, 0, 32, -1, -31, 1, 0, 0])
     let post: Vec<u8> = []
-    words(mut post, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    sfnt.words(mut post, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     let name: Vec<u8> = []
-    words(mut name, [0, 4, 54])
-    for id in [1i64, 2, 4, 6] { words(mut name, [3, 1, 0x409, id, 10, 0]) }
-    words(mut name, [0x44, 0x72, 0x61, 0x77, 0x6E])
+    sfnt.words(mut name, [0, 4, 54])
+    for id in [1i64, 2, 4, 6] { sfnt.words(mut name, [3, 1, 0x409, id, 10, 0]) }
+    sfnt.words(mut name, [0x44, 0x72, 0x61, 0x77, 0x6E])
     let tables: Vec<(u64, Vec<u8>)> = []
     if !colours.is_empty() && !layers.is_empty() {
         let colr: Vec<u8> = []
-        words(mut colr, [0, bases.len().to_i64()])
-        four(mut colr, 14)
-        four(mut colr, 14 + 6 * bases.len())
-        two(mut colr, layers.len().to_i64())
-        for (glyph, from, n) in bases { words(mut colr, [glyph, from, n]) }
-        for (glyph, colour) in layers { words(mut colr, [glyph, colour]) }
+        sfnt.words(mut colr, [0, bases.len().to_i64()])
+        sfnt.four(mut colr, 14)
+        sfnt.four(mut colr, 14 + 6 * bases.len())
+        sfnt.two(mut colr, layers.len().to_i64())
+        for (glyph, from, n) in bases { sfnt.words(mut colr, [glyph, from, n]) }
+        for (glyph, colour) in layers { sfnt.words(mut colr, [glyph, colour]) }
         let cpal: Vec<u8> = []
-        words(mut cpal, [0, colours.len().to_i64(), 1, colours.len().to_i64()])
-        four(mut cpal, 14)
-        two(mut cpal, 0)
+        sfnt.words(mut cpal, [0, colours.len().to_i64(), 1, colours.len().to_i64()])
+        sfnt.four(mut cpal, 14)
+        sfnt.two(mut cpal, 0)
         for (_, colour) in colours { let x = hex(colour)?; for part in [x % 256, x / 256 % 256, x / 65536, 255] { cpal.push(part.to_u8()) } }
         tables.push((0x434F4C52, colr))
         tables.push((0x4350414C, cpal))
     }
     for (tag, t) in more { tables.push((tag, t.clone())) }
     for (tag, t) in [(0x4F532F32u64, os2), (0x636D6170, cmap), (0x676C7966, g.data.clone()), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)] { tables.push((tag, t.clone())) }
-    file(tables)
-}
-
-/// The tables as one file, in the order of their names, with the sums that it is checked by.
-fn file(tables: [(u64, Vec<u8>)]) -> Vec<u8> {
-    let out: Vec<u8> = []
-    let n = tables.len()
-    let (power, log) = (1u64, 0u64)
-    while power * 2 <= n { power *= 2; log += 1 }
-    words(mut out, [1, 0, n.to_i64(), (16 * power).to_i64(), log.to_i64(), (16 * n - 16 * power).to_i64()])
-    let at = 12 + 16 * n
-    let header: u64 = 0
-    for (tag, t) in tables {
-        four(mut out, tag)
-        four(mut out, sum(t))
-        four(mut out, at)
-        four(mut out, t.len())
-        if tag == 0x68656164 { header = at }
-        at += (t.len() + 3) / 4 * 4
-    }
-    for (_, t) in tables {
-        adds(mut out, t)
-        while out.len() % 4 != 0 { out.push(0) }
-    }
-    let check: Vec<u8> = []
-    four(mut check, (4294967296 + 0xB1B0AFBA - sum(out)) % 4294967296)
-    for i in 0..4u64 { out[header + 8 + i] = check[i] }
-    out
+    sfnt.file(tables)
 }
 
 /// So many small boxes in a pixel of the alphabet, where the letters melt.
@@ -420,6 +354,9 @@ fn thick(on: [(f64, f64)], drops: [(f64, f64, f64)], x: f64, y: f64) -> bool {
     false
 }
 
+/// The font, and a class of the same name for the text that has it.
+fn wears(name: str, file: [u8]) -> str { "${sfnt.face("\"$name\"", file)}.$name{font-family:\"$name\",ui-monospace,monospace}" }
+
 /// A font that melts, in which all signs are equally wide, and a class of the same name for the text that has it.
 pub fn page.Page.melts(mut p: page.Page, name: str) {
     let g = Glyphs { data: [], starts: [0], wide: [], most: 1 }
@@ -427,11 +364,11 @@ pub fn page.Page.melts(mut p: page.Page, name: str) {
     let signs = SIGNS.split(" ")
     for i in 0..signs.len() { g.add(melted(i, signs[i]), 6 * PIXEL) }
     let bytes = finished(g, [], [], [], [], -5 * PIXEL) catch { page.Broken { why } => { p.wrong = why; return } }
-    p.css("@font-face{font-family:\"$name\";src:url(data:font/ttf;base64,${std.enc.base64_str(bytes, .Standard)})}.$name{font-family:\"$name\",ui-monospace,monospace}")
+    p.css(wears(name, bytes))
 }
 
 /// A font of your own drawings, and a class of the same name for the text that has them.
 pub fn page.Page.font(mut p: page.Page, name: str, all: [Drawing], colours: [(str, str)]) {
     let bytes = font(all, colours) catch { page.Broken { why } => { p.wrong = why; return } }
-    p.css("@font-face{font-family:\"$name\";src:url(data:font/ttf;base64,${std.enc.base64_str(bytes, .Standard)})}.$name{font-family:\"$name\",ui-monospace,monospace}")
+    p.css(wears(name, bytes))
 }

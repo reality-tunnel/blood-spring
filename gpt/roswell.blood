@@ -155,6 +155,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
     let gap = m.letters.find(" ")?
     let the = [m.letters.find("t")?, m.letters.find("h")?, m.letters.find("e")?, gap]
     let replies = written(m, list)
+    let rules = list.rules()?
     let hull = plates((m.p.len() + dream.WIDE - 1) / dream.WIDE)
     page.write("GPT CSS: Invasion of the Web Components") { p =>
         p.icon(ICON, "icon.png")
@@ -183,7 +184,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
                 p.css("@container style(--go:0){.said i{display:none}}")
                 // What is between the tags puts its words into the mind's mouth.
                 for (k, at, sign) in given { p.css(".sight:has(#thing$k:checked) .p$at>b{--typed:$sign}") }
-                p.css(list.rules())
+                p.css(rules)
                 p.font("props", props(), PAINT)
                 // A word that is one of them turns into it once its last letter is there.
                 for d in props() { for w in 0..list.words.len() { if list.words[w] == d.word { p.css("${list.done(w)}{.sight:has(#own:checked) .is-${d.word}{display:inline-block}.code .letter{display:none}}") } } }
