@@ -1,0 +1,82 @@
+namespace drawn
+
+const COLOURS: [(str, str); 2] = [("b", "#7a4a2b"), ("w", "#f6efe2")]
+
+fn why_not(all: [Drawing], colours: [(str, str)]) -> str { try { let _ = font(all, colours)?; "" } catch { page.Broken { why } => why } }
+
+fn number(b: [u8], at: u64, bytes: u64) -> u64 { let out: u64 = 0; for i in 0..bytes { out = out * 256 + b[at + i].to_u64() }; out }
+
+/// Where a table of the font begins and how long it is.
+fn table(b: [u8], name: str) -> (u64, u64) {
+    for i in 0..number(b, 4, 2) {
+        let at = 12 + 16 * i
+        if std.text.from_utf8_lossy(b[at..at + 4]) == name { return (number(b, at + 8, 4), number(b, at + 12, 4)) }
+    }
+    (0, 0)
+}
+
+test "the alphabet has all signs, and none of them is empty" {
+    let signs = SIGNS.split(" ")
+    assert signs.len() == 94
+    for s in signs { assert s.len() == 9 && s != "000000000" }
+}
+
+test "the file adds up, and its tables are in order" {
+    let b = font([Drawing { word: "cow", rows: "bb\nw#" }], COLOURS)?
+    assert sum(b) == 0xB1B0AFBA && b.len() % 4 == 0
+    let before = ""
+    for i in 0..number(b, 4, 2) {
+        let at = 12 + 16 * i
+        let name = std.text.from_utf8_lossy(b[at..at + 4])
+        let (from, long) = table(b, name)
+        assert name > before && from % 4 == 0 && from + long <= b.len()
+        // That of `head` is from before the whole file was added up, as that goes in there.
+        assert name == "head" || sum(b[from..from + long]) == number(b, at + 4, 4)
+        before = name
+    }
+}
+
+test "a colour starts where its first pixel is, and lies under those that come later" {
+    // Brown, white and the colour of the text, side by side: three layers after the 97 glyphs, each one pixel shorter.
+    let b = font([Drawing { word: "cow", rows: "bw#", tall: 1.0 }], COLOURS)?
+    let (colr, _) = table(b, "COLR")
+    assert number(b, colr + 2, 2) == 1 && number(b, colr + 12, 2) == 3
+    let (hmtx, long) = table(b, "hmtx")
+    assert long == 4 * (97 + 3)
+    for k in 0..3u64 { assert number(b, hmtx + 4 * (97 + k), 2) == 3100 && number(b, hmtx + 4 * (97 + k) + 2, 2) == 1000 * k }
+    // The last one has the colour of the text.
+    assert number(b, colr + 20 + 4 * 2 + 2, 2) == 65535
+}
+
+test "without colours it's a plain font" { assert table(font([Drawing { word: "cow", rows: "##\n.#" }], [])?, "COLR") == (0, 0) }
+
+fn boxes(rows: [str]) -> u64 { number(Grid { on: [[c == '#' for c in std.bytes.of_str(r)] for r in rows], size: 1, bottom: 0 }.outline(), 0, 2) }
+
+test "pixels side by side are one box" {
+    assert boxes(["###", "###"]) == 1 && boxes(["#.#"]) == 2 && boxes(["##.", "###"]) == 2 && boxes([".#.", "###", ".#."]) == 3
+}
+
+test "a word at the start of a sentence is the same drawing, unless it has its own, and longer words come first" {
+    let one = Drawing { word: "cow", rows: "#" }
+    assert spellings([one.clone()]) == [("Cow", 96), ("cow", 96)]
+    assert spellings([one.clone(), Drawing { word: "Cow", rows: "#" }, Drawing { word: "cows", rows: "#" }]) == [("Cows", 98), ("cows", 98), ("Cow", 97), ("cow", 96)]
+    assert spellings([Drawing { word: "<3", rows: "#" }]) == [("<3", 96)]
+}
+
+test "what stands left of the whole drawing isn't part of it" { assert rows(Drawing { word: "cow", rows: "\n    .b\n    bb\n" })? == [".b", "bb"] }
+
+test "a drawing that can't be is refused with its reason" {
+    let cases: [([Drawing], [(str, str)], str)] = [
+        ([Drawing { word: "c", rows: "#" }], [], "two signs")
+        ([Drawing { word: "a cow", rows: "#" }], [], "no space")
+        ([Drawing { word: "kuh🐄", rows: "#" }], [], "plain letters")
+        ([Drawing { word: "cow", rows: "\n  \n" }], [], "empty")
+        ([Drawing { word: "cow", rows: "#x#" }], [], "`#x#`")
+        ([Drawing { word: "cow", rows: "#" }, Drawing { word: "cow", rows: "#" }], [], "two drawings")
+        ([Drawing { word: "cow", rows: "#", tall: 0.0 }], [], "times as high")
+        ([Drawing { word: "cow", rows: "r" }], [("r", "red")], "`red`")
+        ([Drawing { word: "cow", rows: "#" }], [("#", "#ffffff")], "one plain sign")
+        ([], [], "at least one")
+    ]
+    for (all, colours, why) in cases { assert why_not(all, colours).contains(why) }
+}

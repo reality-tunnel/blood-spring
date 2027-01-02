@@ -1,0 +1,373 @@
+/// A font in which words are drawings. You draw with letters, one for each pixel:
+///
+///     p.font("barn", [
+///         drawn.Drawing { word: "cow", rows: "
+///             h......h
+///             .wwwwww.
+///             .wk..kw.
+///             ..pppp.." },
+///     ], [("h", "#8a6a4a"), ("w", "#f6efe2"), ("k", "#1c1517"), ("p", "#e79aa4")])
+///     p.put("p.barn", "A cow went up.")
+///
+/// The text stays what it is: it can be read aloud, selected, searched, and typed, as the browser only puts the drawing there
+/// while it draws. A dot is nothing, and `#` has the colour of the text. A word counts only as a whole, so there is no cow in
+/// `cowboy`, and `Cow` is one too. Signs can be in it, like `:cow:` or `<3`.
+///
+/// All other letters are of pixels as well. With `letter-spacing` browsers draw no words, and none inside of a word that
+/// changes its style halfway.
+namespace drawn
+
+/// `tall` is how high it stands, in heights of the text. All of it stands a little below the line, like a `g`.
+pub struct Drawing { pub word: str, pub rows: str, pub tall: f64 = 1.1 }
+
+/// The signs from `!` to `~`, nine rows of five pixels each, in digits up to V for 31. The last two rows are below the line.
+const SIGNS: str = "444440400 AAA000000 AAVAVAA00 4FKE5U400 OP248J300 CIK8LID00 448000000 248884200 842224800 04LEL4000 044V44000 00000C480 000V00000 00000CC00 01248G000 EHJLPHE00 4C4444E00 EH1248V00 V2421HE00 26AIV2200 VGU11HE00 68GUHHE00 V12488800 EHHEHHE00 EHHF12C00 0CC0CC000 0CC0C4800 248G84200 00V0V0000 842124800 EH1240400 EHNLNGE00 EHHVHHH00 UHHUHHU00 EHGGGHE00 UHHHHHU00 VGGUGGV00 VGGUGGG00 EHGNHHF00 HHHVHHH00 E44444E00 72222IC00 HIKOKIH00 GGGGGGV00 HRLLHHH00 HPLJHHH00 EHHHHHE00 UHHUGGG00 EHHHLID00 UHHUKIH00 FGGE11U00 V44444400 HHHHHHE00 HHHHHA400 HHHLLLA00 HHA4AHH00 HHHA44400 V1248GV00 E88888E00 0G8421000 E22222E00 4AH000000 000000V00 842000000 00E1FHF00 GGUHHHU00 00EGGHE00 11FHHHF00 00EHVGE00 698S88800 00FHHHF1E GGUHHHH00 40C444E00 2062222IC GGIKOKI00 C44444E00 00QLLHH00 00UHHHH00 00EHHHE00 00UHHHUGG 00FHHHF11 00MPGGG00 00FGE1U00 88S889600 00HHHJD00 00HHHA400 00HHLLA00 00HA4AH00 00HHHHF1E 00V248V00 244844200 444444400 844244800 008L20000"
+
+const EM: u64 = 1000
+const PIXEL: i64 = 100
+/// How far below the line a drawing stands.
+const BELOW: i64 = 150
+/// The glyphs: none, the space, the signs, and then the drawings and their colours.
+const DRAWN: u64 = 96
+
+fn two(mut b: Vec<u8>, x: i64) {
+    let y = ((x % 65536 + 65536) % 65536).to_u64()
+    b.push((y / 256).to_u8())
+    b.push((y % 256).to_u8())
+}
+fn four(mut b: Vec<u8>, x: u64) { two(mut b, (x / 65536 % 65536).to_i64()); two(mut b, (x % 65536).to_i64()) }
+fn words(mut b: Vec<u8>, xs: [i64]) { for x in xs { two(mut b, x) } }
+fn adds(mut b: Vec<u8>, more: [u8]) { for x in more { b.push(x) } }
+
+/// The glyph of a plain sign.
+fn sign(c: u8) -> i64 { c.to_i64() - 31 }
+
+/// Some pixels: which there are, row by row, and how large each is.
+struct Grid { on: Vec<Vec<bool>>, size: i64, bottom: i64 }
+
+/// As an outline in a font: as few boxes as easily found, a run in a row and the same one in the rows below.
+fn Grid.outline(g: Grid) -> Vec<u8> {
+    let boxes: Vec<(i64, i64, i64, i64)> = []
+    let left = g.on.clone()
+    let rows = left.len()
+    for y in 0..rows {
+        let x: u64 = 0
+        while x < left[y].len() {
+            if !left[y][x] { x += 1; continue }
+            let to = x
+            while to < left[y].len() && left[y][to] { to += 1 }
+            let down = y
+            while down < rows && left[down][x..to].to_vec() == [true for _ in x..to] && (down == y || ((x == 0 || !left[down][x - 1]) && (to == left[down].len() || !left[down][to]))) {
+                for k in x..to { left[down][k] = false }
+                down += 1
+            }
+            let top = g.bottom + (rows - y).to_i64() * g.size
+            boxes.push((x.to_i64() * g.size, top - (down - y).to_i64() * g.size, to.to_i64() * g.size, top))
+            x = to
+        }
+    }
+    let b: Vec<u8> = []
+    if boxes.is_empty() { return b }
+    let (x0, y0, x1, y1) = boxes[0]
+    for (l, d, r, u) in boxes { x0 = std.num.min(x0, l); y0 = std.num.min(y0, d); x1 = std.num.max(x1, r); y1 = std.num.max(y1, u) }
+    words(mut b, [boxes.len().to_i64(), x0, y0, x1, y1])
+    for i in 0..boxes.len() { two(mut b, (4 * i + 3).to_i64()) }
+    two(mut b, 0)
+    for _ in 0..4 * boxes.len() { b.push(1) }
+    let at: i64 = 0
+    for (l, _, r, _) in boxes { for x in [l, l, r, r] { two(mut b, x - at); at = x } }
+    at = 0
+    for (_, d, _, u) in boxes { for y in [d, u, u, d] { two(mut b, y - at); at = y } }
+    while b.len() % 4 != 0 { b.push(0) }
+    b
+}
+
+/// The outlines so far, where each begins in the file, how wide each is, and where it starts on the line.
+struct Glyphs { data: Vec<u8>, starts: Vec<u64>, wide: Vec<(i64, i64)>, most: u64 }
+
+fn Glyphs.add(mut g: Glyphs, grid: Grid, wide: i64) {
+    let o = grid.outline()
+    if o.len() > 0 { g.most = std.num.max(g.most, o[0].to_u64() * 256 + o[1].to_u64()) }
+    adds(mut g.data, o)
+    g.starts.push(g.data.len())
+    // Browsers move a glyph so that it starts where this says, whatever its outline says.
+    g.wide.push((wide, if o.len() > 0 { o[2].to_i64() * 256 + o[3].to_i64() } else { 0 }))
+}
+
+fn digit(c: u8) -> u64 { if c <= '9' { (c - '0').to_u64() } else { (c - 'A').to_u64() + 10 } }
+
+/// A sign of the alphabet, moved to the left as far as it goes, and how wide it is with its gap.
+fn letter(code: str) -> (Grid, i64) {
+    let rows = [digit(c) for c in std.bytes.of_str(code)]
+    let all: u64 = 0
+    for r in rows { all = all | r }
+    let first: u64 = 0
+    while first < 5 && (all >> (4 - first)) % 2 == 0 { first += 1 }
+    let last: u64 = 4
+    while last > first && (all >> (4 - last)) % 2 == 0 { last -= 1 }
+    let on: Vec<Vec<bool>> = [[(r >> (4 - x)) % 2 == 1 for x in first..last + 1] for r in rows]
+    (Grid { on, size: PIXEL, bottom: -2 * PIXEL }, (last - first + 2).to_i64() * PIXEL)
+}
+
+fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') }
+
+/// `cow` is `Cow` at the start of a sentence.
+fn large(word: str) -> str { "${std.text.ascii_upper_str(word[0..1].clone())}${word[1..word.len()]}" }
+
+/// Each word as it can be written, and the glyph it becomes. The longest come first.
+fn spellings(all: [Drawing]) -> Vec<(str, i64)> {
+    let out: Vec<(str, i64)> = []
+    let known: Map<str, u64> = Map.new()
+    for d in all { known.insert(d.word.clone(), 0) }
+    for i in 0..all.len() {
+        let glyph = (DRAWN + i).to_i64()
+        out.push((all[i].word.clone(), glyph))
+        let other = large(all[i].word)
+        if !known.contains(other) { known.insert(other.clone(), 0); out.push((other, glyph)) }
+    }
+    out.sort_by(|a, b| b.0.len().cmp(a.0.len()).then(a.0.cmp(b.0)))
+    out
+}
+
+/// The signs of a word, where nothing is done if `before` or `behind` it is another letter. `then` turns it into its drawing.
+fn whole(word: str, before: bool, behind: bool, then: bool) -> Vec<u8> {
+    let b: Vec<u8> = []
+    let n = word.len().to_i64()
+    let head = 10 + 2 * n + (if before { 2 } else { 0 }) + (if behind { 2 } else { 0 }) + (if then { 4 } else { 0 })
+    // All letters and digits, as OpenType lists them, and then each sign.
+    let first = head + 24
+    two(mut b, 3)
+    if before { words(mut b, [1, head]) } else { two(mut b, 0) }
+    two(mut b, n)
+    for i in 0..n { two(mut b, first + 6 * i) }
+    if behind { words(mut b, [1, head]) } else { two(mut b, 0) }
+    if then { words(mut b, [1, 0, 1]) } else { two(mut b, 0) }
+    words(mut b, [2, 3, sign('0'), sign('9'), 0, sign('A'), sign('Z'), 10, sign('a'), sign('z'), 36])
+    // To an even four bytes.
+    two(mut b, 0)
+    for c in std.bytes.of_str(word) { words(mut b, [1, 1, sign(c)]) }
+    b
+}
+
+fn lookup(kind: i64, tables: Vec<Vec<u8>>) -> Vec<u8> fails { page.Broken } {
+    let b: Vec<u8> = []
+    words(mut b, [kind, 0, tables.len().to_i64()])
+    let at = 6 + 2 * tables.len()
+    for t in tables {
+        if at > 65535 { fail page.Broken { why: "these are too many words for one font" } }
+        two(mut b, at.to_i64())
+        at += t.len()
+    }
+    for t in tables { adds(mut b, t) }
+    b
+}
+
+/// Words to drawings. The first lookup finds the whole ones, and the second makes one glyph of their signs.
+fn substitutions(all: [(str, i64)]) -> Vec<u8> fails { page.Broken } {
+    let chain: Vec<Vec<u8>> = []
+    for (word, _) in all {
+        if is_letter(word.byte(0)) { chain.push(whole(word, true, false, false)) }
+        if is_letter(word.byte(word.len() - 1)) { chain.push(whole(word, false, true, false)) }
+        chain.push(whole(word, false, false, true))
+    }
+    let firsts: Vec<u8> = []
+    for c in 33..127u64 { for (word, _) in all { if word.byte(0).to_u64() == c && !firsts.contains(c.to_u8()) { firsts.push(c.to_u8()) } } }
+    let sets: Vec<Vec<u8>> = []
+    for c in firsts {
+        let these = [(word.clone(), glyph) for (word, glyph) in all if word.byte(0) == c]
+        let set: Vec<u8> = []
+        two(mut set, these.len().to_i64())
+        let at = 2 + 2 * these.len()
+        for (word, _) in these { two(mut set, at.to_i64()); at += 2 + 2 * word.len() }
+        for (word, glyph) in these {
+            words(mut set, [glyph, word.len().to_i64()])
+            for k in 1..word.len() { two(mut set, sign(word.byte(k))) }
+        }
+        sets.push(set)
+    }
+    let join: Vec<u8> = []
+    words(mut join, [1, (6 + 2 * sets.len()).to_i64(), sets.len().to_i64()])
+    let at = 6 + 2 * sets.len() + 4 + 2 * sets.len()
+    for s in sets { two(mut join, at.to_i64()); at += s.len() }
+    words(mut join, [1, firsts.len().to_i64()])
+    for c in firsts { two(mut join, sign(c)) }
+    for s in sets { adds(mut join, s) }
+    let (finds, joins) = (lookup(6, chain)?, lookup(4, [join])?)
+    if finds.len() + joins.len() > 65000 { fail page.Broken { why: "these are too many words for one font" } }
+    let b: Vec<u8> = []
+    // Version, then where the scripts, the features and the lookups are. Both scripts have the same one, `liga`.
+    words(mut b, [1, 0, 10, 36, 50])
+    two(mut b, 2)
+    for tag in [0x44464C54u64, 0x6C61746E] { four(mut b, tag); two(mut b, 14) }
+    words(mut b, [4, 0, 0, 65535, 1, 0])
+    two(mut b, 1)
+    four(mut b, 0x6C696761)
+    words(mut b, [8, 0, 1, 0])
+    words(mut b, [2, 6, (6 + finds.len()).to_i64()])
+    adds(mut b, finds)
+    adds(mut b, joins)
+    b
+}
+
+fn sum(b: [u8]) -> u64 {
+    let out: u64 = 0
+    for i in 0..b.len() { out = (out + (b[i].to_u64() << (24 - 8 * (i % 4)))) % 4294967296 }
+    out
+}
+
+/// What a drawing is made of: its rows, without what stands left of all of them.
+fn rows(d: Drawing) -> Vec<str> fails { page.Broken } {
+    let lines = [l.trim_end().clone() for l in d.rows.lines() if l.trim() != ""]
+    if lines.is_empty() { fail page.Broken { why: "the drawing of `${d.word}` is empty" } }
+    let left = lines[0].len()
+    for l in lines { left = std.num.min(left, l.len() - l.trim_start().len()) }
+    [l[left..l.len()].clone() for l in lines]
+}
+
+fn hex(colour: str) -> u64 fails { page.Broken } {
+    let out: u64 = 0
+    if colour.len() != 7 || colour.byte(0) != '#' { fail page.Broken { why: "`$colour` has to be like `#f6efe2`" } }
+    for c in std.bytes.of_str(std.text.ascii_upper_str(colour[1..7].clone())) {
+        if !(c >= '0' && c <= '9') && !(c >= 'A' && c <= 'F') { fail page.Broken { why: "`$colour` has to be like `#f6efe2`" } }
+        out = out * 16 + digit(c)
+    }
+    out
+}
+
+fn checks(all: [Drawing], colours: [(str, str)]) fails { page.Broken } {
+    let known: Map<str, u64> = Map.new()
+    if all.is_empty() { fail page.Broken { why: "a font of drawings needs at least one" } }
+    for d in all {
+        if d.word.len() < 2 { fail page.Broken { why: "`${d.word}` is too short for a drawing: it takes two signs" } }
+        for c in std.bytes.of_str(d.word) { if c <= ' ' || c > '~' { fail page.Broken { why: "`${d.word}` can only have plain letters and signs in it, and no space" } } }
+        if known.contains(d.word) { fail page.Broken { why: "there are two drawings of `${d.word}`" } }
+        known.insert(d.word.clone(), 0)
+        if d.tall <= 0.0 || d.tall > 8.0 { fail page.Broken { why: "`${d.word}` has to be between 0 and 8 times as high as the text" } }
+        for row in rows(d)? { for c in std.bytes.of_str(row) {
+            let good = c == '.' || c == ' ' || c == '#'
+            for (k, _) in colours { if k.len() == 1 && k.byte(0) == c { good = true } }
+            if !good { fail page.Broken { why: "the drawing of `${d.word}` has a pixel without a colour, in the row `$row`" } }
+        } }
+    }
+    for (k, colour) in colours { if k.len() != 1 || k == "." || k == "#" || k == " " { fail page.Broken { why: "`$k` can't stand for the colour $colour: it has to be one plain sign" } } }
+}
+
+/// The font as the bytes of a TrueType file.
+pub fn font(all: [Drawing], colours: [(str, str)]) -> Vec<u8> fails { page.Broken } {
+    checks(all, colours)?
+    let g = Glyphs { data: [], starts: [0], wide: [], most: 1 }
+    // A box for what there isn't.
+    g.add(Grid { on: [[true, true, true], [true, false, true], [true, false, true], [true, true, true]], size: PIXEL, bottom: 0 }, 4 * PIXEL)
+    g.add(Grid { on: [], size: PIXEL, bottom: 0 }, 4 * PIXEL)
+    for code in SIGNS.split(" ") { let (grid, wide) = letter(code); g.add(grid, wide) }
+    // The whole drawing is the glyph for those who know no colours. The colours come after all of them.
+    let drawings: Vec<Vec<str>> = []
+    for d in all { drawings.push(rows(d)?) }
+    let sizes: Vec<i64> = []
+    let wides: Vec<u64> = []
+    for i in 0..all.len() {
+        let most: u64 = 0
+        for r in drawings[i] { most = std.num.max(most, r.len()) }
+        let size = std.num.max((all[i].tall * EM.to_f64() / drawings[i].len().to_f64()).round().to_i64(), 1)
+        sizes.push(size)
+        wides.push(most)
+        g.add(Grid { on: [[x < r.len() && r.byte(x) != '.' && r.byte(x) != ' ' for x in 0..most] for r in drawings[i]], size, bottom: -BELOW }, most.to_i64() * size + PIXEL)
+    }
+    let bases: Vec<(i64, i64, i64)> = []
+    let layers: Vec<(i64, i64)> = []
+    for i in 0..all.len() {
+        let from = layers.len()
+        // Each colour also lies under those that come later, or the paper would shine through between two of them.
+        for k in 0..colours.len() + 1 {
+            let (any, on) = (false, [[false for _ in 0..wides[i]] for _ in drawings[i]])
+            for y in 0..drawings[i].len() { for x in 0..drawings[i][y].len() {
+                let c = drawings[i][y].byte(x)
+                let which = if c == '#' { colours.len() } else { colours.len() + 1 }
+                for j in 0..colours.len() { if colours[j].0.byte(0) == c { which = j } }
+                if which == k { any = true }
+                if which >= k && which <= colours.len() { on[y][x] = true }
+            } }
+            if !any { continue }
+            layers.push((g.wide.len().to_i64(), if k == colours.len() { 65535 } else { k.to_i64() }))
+            g.add(Grid { on, size: sizes[i], bottom: -BELOW }, wides[i].to_i64() * sizes[i] + PIXEL)
+        }
+        bases.push(((DRAWN + i).to_i64(), from.to_i64(), (layers.len() - from).to_i64()))
+    }
+    let count = g.wide.len().to_i64()
+    if count > 65000 || g.most > 16000 { fail page.Broken { why: "these drawings are too large for one font" } }
+    let widest: i64 = 0
+    for (w, _) in g.wide { widest = std.num.max(widest, w) }
+    if widest > 32000 { fail page.Broken { why: "a drawing is too wide for a font" } }
+    let head: Vec<u8> = []
+    words(mut head, [1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 3, EM.to_i64(), 0, 0, 0, 0, 0, 0, 0, 0, 0, -2 * PIXEL, widest, 8 * EM.to_i64(), 0, 8, 2, 1, 0])
+    let hhea: Vec<u8> = []
+    words(mut hhea, [1, 0, 900, -250, 0, widest, 0, 0, widest, 1, 0, 0, 0, 0, 0, 0, 0, count])
+    let maxp: Vec<u8> = []
+    words(mut maxp, [1, 0, count, 4 * g.most.to_i64(), g.most.to_i64(), 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+    let os2: Vec<u8> = []
+    words(mut os2, [4, 600, 400, 5, 0, 650, 600, 0, 75, 650, 600, 0, 350, 50, 250, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x4E4F, 0x4E45, 64, 32, 126, 900, -250, 0, 900, 250, 0, 1, 0, 0, 500, 700, 0, 32, 20])
+    let hmtx: Vec<u8> = []
+    for (w, from) in g.wide { words(mut hmtx, [w, from]) }
+    let loca: Vec<u8> = []
+    for s in g.starts { four(mut loca, s) }
+    let cmap: Vec<u8> = []
+    words(mut cmap, [0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 126, -1, 0, 32, -1, -31, 1, 0, 0])
+    let post: Vec<u8> = []
+    words(mut post, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    let name: Vec<u8> = []
+    words(mut name, [0, 4, 54])
+    for id in [1i64, 2, 4, 6] { words(mut name, [3, 1, 0x409, id, 10, 0]) }
+    words(mut name, [0x44, 0x72, 0x61, 0x77, 0x6E])
+    let tables: Vec<(u64, Vec<u8>)> = []
+    if !colours.is_empty() && !layers.is_empty() {
+        let colr: Vec<u8> = []
+        words(mut colr, [0, bases.len().to_i64()])
+        four(mut colr, 14)
+        four(mut colr, 14 + 6 * bases.len())
+        two(mut colr, layers.len().to_i64())
+        for (glyph, from, n) in bases { words(mut colr, [glyph, from, n]) }
+        for (glyph, colour) in layers { words(mut colr, [glyph, colour]) }
+        let cpal: Vec<u8> = []
+        words(mut cpal, [0, colours.len().to_i64(), 1, colours.len().to_i64()])
+        four(mut cpal, 14)
+        two(mut cpal, 0)
+        for (_, colour) in colours { let x = hex(colour)?; for part in [x % 256, x / 256 % 256, x / 65536, 255] { cpal.push(part.to_u8()) } }
+        tables.push((0x434F4C52, colr))
+        tables.push((0x4350414C, cpal))
+    }
+    for (tag, t) in [(0x47535542u64, substitutions(spellings(all))?), (0x4F532F32, os2), (0x636D6170, cmap), (0x676C7966, g.data.clone()), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)] { tables.push((tag, t.clone())) }
+    file(tables)
+}
+
+/// The tables as one file, in the order of their names, with the sums that it is checked by.
+fn file(tables: [(u64, Vec<u8>)]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let n = tables.len()
+    let (power, log) = (1u64, 0u64)
+    while power * 2 <= n { power *= 2; log += 1 }
+    words(mut out, [1, 0, n.to_i64(), (16 * power).to_i64(), log.to_i64(), (16 * n - 16 * power).to_i64()])
+    let at = 12 + 16 * n
+    let header: u64 = 0
+    for (tag, t) in tables {
+        four(mut out, tag)
+        four(mut out, sum(t))
+        four(mut out, at)
+        four(mut out, t.len())
+        if tag == 0x68656164 { header = at }
+        at += (t.len() + 3) / 4 * 4
+    }
+    for (_, t) in tables {
+        adds(mut out, t)
+        while out.len() % 4 != 0 { out.push(0) }
+    }
+    let check: Vec<u8> = []
+    four(mut check, (4294967296 + 0xB1B0AFBA - sum(out)) % 4294967296)
+    for i in 0..4u64 { out[header + 8 + i] = check[i] }
+    out
+}
+
+/// A font of your own drawings, and a class of the same name for the text that has them.
+pub fn page.Page.font(mut p: page.Page, name: str, all: [Drawing], colours: [(str, str)]) {
+    let bytes = font(all, colours) catch { page.Broken { why } => { p.wrong = why; return } }
+    p.css("@font-face{font-family:\"$name\";src:url(data:font/ttf;base64,${std.enc.base64_str(bytes, .Standard)})}.$name{font-family:\"$name\",ui-monospace,monospace}")
+}
