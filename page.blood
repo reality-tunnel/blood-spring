@@ -29,6 +29,8 @@ pub struct Page {
     /// The cells of all its machines.
     cells: Vec<str>
     wrong: str
+    /// The language of its words, and the rules for everybody that it breaks on purpose, with the reason.
+    lang: str = "en", excused: Vec<(str, str)> = []
 }
 
 /// The places of a scene, as in CSS.
@@ -125,10 +127,10 @@ pub fn Page.share(mut p: Page, text: str, url: str, picture: str) {
 }
 
 /// A switch with one text for each way. A scene after it is open while it is on.
-pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) {
+pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) needs { Clicks, Root } {
     p.when = ":root:has(#$id:checked)"
     p.freely = false
-    p.body.push("<input type=checkbox id=$id class=switch><label for=$id class=switch></label>")
+    p.body.push("<input type=checkbox id=$id class=switch aria-label=\"${escaped(open)}\"><label for=$id class=switch></label>")
     p.css("input.switch{position:absolute;opacity:0;pointer-events:none}label[for=$id]::before{content:\"${open.replace("\"", "\\\"")}\"}#$id:checked+label::before{content:\"${close.replace("\"", "\\\"")}\"}")
 }
 
@@ -138,7 +140,7 @@ pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) {
 /// A spring that is sent back halfway moves like one that goes on, plus a new one the other way. So
 /// three layers take turns, and each click sends only the one that has rested longest. That takes six
 /// states, and the label in sight always leads to the next.
-pub fn Page.swing(mut p: Page, id: str, open: str, close: str) {
+pub fn Page.swing(mut p: Page, id: str, open: str, close: str) needs { Clicks, Root } {
     p.when = ":root:has(#$id-1:checked,#$id-3:checked,#$id-5:checked)"
     p.freely = true
     for i in 0..6u64 { p.body.push("<input type=radio name=$id id=$id-$i class=switch${if i == 0 { " checked" } else { "" }}>") }
@@ -152,7 +154,7 @@ pub fn Page.swing(mut p: Page, id: str, open: str, close: str) {
 }
 
 /// One of several, the first to begin with. `p.springs("very calm", ...)` is for the choice "Very calm".
-pub fn Page.choice(mut p: Page, name: str, texts: [str]) {
+pub fn Page.choice(mut p: Page, name: str, texts: [str]) needs { Clicks, Root } {
     p.choices.push([plain(x) for x in texts])
     for i in 0..texts.len() {
         let id = plain(texts[i])
@@ -185,7 +187,7 @@ fn plain(text: str) -> str {
 pub fn Page.springs(mut p: Page, name: str, springs: str) { p.opens(name, springs); p.closes(name, springs) }
 
 /// What moves. Needs a `toggle` or a `swing` before it.
-pub fn Page.scene(mut p: Page, selector: str, stage: Stage, inside: (mut Page) -> ()) {
+pub fn Page.scene(mut p: Page, selector: str, stage: Stage, inside: (mut Page) -> ()) needs { Root } {
     if p.scene != "" { p.wrong = "there can be only one scene on a page"; return }
     if p.when == "" { p.wrong = "a scene needs a toggle or a swing before it"; return }
     p.scene = "scene ${first_class(selector)} { size: ${stage.size};${said("perspective", stage.perspective)} within: ${stage.within}; open: ${p.when};${if p.freely { " turns: freely;" } else { "" }} }\n"
@@ -270,9 +272,34 @@ fn Page.both_ways(p: Page) fails { Broken } {
     }
 }
 
-/// The whole page as HTML, and its scene as text.
-pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks } fails { Broken, spring.TooHard } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" }
+/// Which language the words are in, if it isn't English: "de", "pt-BR".
+pub fn Page.speaks(mut p: Page, lang: str) {
+    for c in std.bytes.of_str(lang) { if !(c == '-' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { p.wrong = "`$lang` isn't a language, like \"de\" or \"pt-BR\"" } }
+    p.lang = lang.clone()
+}
+
+/// Breaks one of the rules for everybody, like "label", and says why, for whoever reads this later. See rules.blood.
+pub fn Page.excuses(mut p: Page, rule: str, because: str) {
+    if because.trim().split(" ").len() < 3 { p.wrong = "`$rule` needs a reason that somebody can understand"; return }
+    p.excused.push((rule.clone(), because.clone()))
+}
+
+/// What is still wrong with the finished page for somebody who can't see, hear or hold a mouse.
+fn Page.leaves_out(p: Page, text: str, kind: rules.Kind) -> str {
+    let out = ""
+    let used: Vec<str> = []
+    for f in rules.faults(text, kind) {
+        let excused = false
+        for (rule, _) in p.excused { if rule == f.rule { excused = true; used.push(rule.clone()) } }
+        if !excused { out.push("${if out == "" { "" } else { "\n" }}${f.rule}: ${f.why}") }
+    }
+    for (rule, _) in p.excused { if !used.contains(rule) { out.push("${if out == "" { "" } else { "\n" }}$rule: there is an excuse for it, but nothing to excuse") } }
+    out
+}
+
+/// The page as what `main` has picked, and its scene as text.
+pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tasks.Tasks, Output } fails { Broken, spring.TooHard } {
+    let p = blank(title)
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
     let moves = ""
@@ -284,23 +311,30 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
             spring.TooHard { why } => fail spring.TooHard { why }
         }
     }
-    let html = "<!doctype html>\n<html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>${escaped(p.title)}</title>\n${p.head}<style>\n$moves${p.css}</style>\n${p.body}\n"
-    (html, p.scene)
+    let text = Output.finishes(p, moves)?
+    let left = p.leaves_out(text, match Output.name() { "Web" => .Whole, "Picture" => .Picture, _ => .Part })
+    if left != "" { fail Broken { why: left } }
+    (text, p.scene)
 }
+
+fn blank(title: str) -> Page { Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" } }
 
 /// The same as an SVG with the page inside, `wide` and `high` in pixels. It moves and thinks in an `<img>`
 /// too, for example in a README. Nobody can click in there, so it needs a clock of its own. `drawing` is
 /// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
 /// its own size, WebKit puts such HTML in the wrong place.
 pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" }
+    let p = blank(title)
     inside(mut p)
     if p.wrong != "" { fail Broken { why: p.wrong } }
-    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $wide $high\" width=\"$wide\" height=\"$high\" role=\"img\" aria-label=\"${escaped(title)}\"><style><![CDATA[\n${p.css}]]></style>$drawing<foreignObject width=\"$wide\" height=\"$high\"><div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"page\">${p.body}</div></foreignObject></svg>\n"
+    let text = framed(p, "", wide, high, drawing)
+    let left = p.leaves_out(text, .Picture)
+    if left != "" { fail Broken { why: left } }
+    text
 }
 
 /// For `main`: prints the page, or its scene if the program is called with `scene`.
-pub fn publish(title: str, inside: (mut Page) -> ()) -> u8 needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks } {
+pub fn publish(title: str, inside: (mut Page) -> ()) -> u8 needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks, Output } {
     try {
         let (html, scene) = write(title, inside)?
         let args = std.os.args()

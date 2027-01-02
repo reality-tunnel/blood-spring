@@ -1,0 +1,142 @@
+/// A custom element with a shadow root of its own, without a script: the parser builds it from the HTML.
+///
+///     p.component("web-gpt", "🐄") { p => p.css("..."); p.put("p.said", "hello") }
+namespace page
+
+/// These only count in a style sheet of the document: browsers leave out an `@property` in a shadow root,
+/// WebKit a `@counter-style` too, and Chrome a `@font-face`.
+const OUTSIDE: [str; 3] = ["@property", "@counter-style", "@font-face"]
+
+/// `own` is the HTML between its tags, which shows up at the `<slot>`. What `inside` writes, rules too, stays
+/// behind the wall: no style sheet of the page gets in, and none of these gets out.
+///
+/// The rules that only count outside go into a style sheet between the tags, so the element is still in one
+/// piece. It has a slot that isn't there, or a page could show it as text. What they name belongs to the whole document
+/// then, so each name gets that of the element in front: `--sky` in a `web-gpt` is `--web-gpt-sky`. One in an `@media` or the
+/// like stays inside.
+pub fn Page.component(mut p: Page, selector: str, own: str, inside: (mut Page) -> ()) {
+    let (name, open) = start(selector, "")
+    if !name.contains("-") { p.wrong = "`$name` can't be a custom element: its name needs a hyphen"; return }
+    let outside = p.css.clone()
+    p.css = ""
+    let before = p.body.clone()
+    p.body = ""
+    let (scene, when, cells) = (p.scene.clone(), p.when.clone(), p.cells.len())
+    inside(mut p)
+    // Their rules look for what is on from the root of the page, and that doesn't see into a shadow root.
+    if p.scene != scene || p.when != when || p.cells.len() != cells { p.wrong = "`$name` can't have a scene, a switch or a machine in it"; return }
+    // What the inner one names would be in the shadow root of this one, and not count.
+    let made = walled(name, open, own, p.css, p.body) catch { Broken { why } => { p.wrong = why; return } }
+    p.body = "$before$made"
+    p.css = outside
+}
+
+/// The whole output as one element: its title is its tag.
+fn guest(p: Page, moves: str) -> str fails { Broken } {
+    let (name, open) = start(p.title, "")
+    if !name.contains("-") { fail Broken { why: "an element needs a title like `long-cat`, as that is its tag, and `${p.title}` has no hyphen" } }
+    "${walled(name, open, "", "$moves${p.css}", p.body)?}\n"
+}
+
+fn walled(name: str, open: str, own: str, css: str, body: str) -> str fails { Broken } {
+    if body.contains("<template shadowrootmode") { fail Broken { why: "`$name` can't have another component in it" } }
+    let (names, rules) = apart(css)
+    let own_names = named(names)
+    for (x, times) in own_names.entries() { if times > 1 { fail Broken { why: "`$name` names `$x` twice, and one would change the other" } } }
+    let registered = if names == "" { "" } else { "<style slot=-nowhere>${renamed(names, own_names, name, false)}</style>" }
+    "$open<template shadowrootmode=open><style>\n${renamed(rules, own_names, name, false)}</style>${renamed(body, own_names, name, true)}</template>$registered$own</$name>"
+}
+
+/// Just after the text in quotes, or the comment, that starts here. Anything else is one byte.
+fn past(css: str, from: u64) -> u64 {
+    let c = css.byte(from)
+    let at = from + 1
+    if c == '"' || c == '\'' {
+        while at < css.len() && css.byte(at) != c { at += if css.byte(at) == '\\' { 2 } else { 1 } }
+        return std.num.min(at + 1, css.len())
+    }
+    if c == '/' && at < css.len() && css.byte(at) == '*' {
+        at += 1
+        while at < css.len() && !(css.byte(at) == '/' && css.byte(at - 1) == '*' && at > from + 2) { at += 1 }
+        return std.num.min(at + 1, css.len())
+    }
+    at
+}
+
+/// The rules of a style sheet that only count outside, and the rest.
+fn apart(css: str) -> (str, str) {
+    let names = ""
+    let rest = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    let deep: u64 = 0
+    while at < css.len() {
+        let c = css.byte(at)
+        if deep == 0 && c == '@' {
+            let moves = false
+            for kind in OUTSIDE { let to = at + kind.len(); if css[at..css.len()].starts_with(kind) && to < css.len() && !in_name(css.byte(to)) { moves = true } }
+            if moves {
+                rest.push(css[from..at])
+                from = at
+                while at < css.len() && css.byte(at) != '}' { at = past(css, at) }
+                at = std.num.min(at + 1, css.len())
+                names.push(css[from..at])
+                from = at
+                continue
+            }
+        }
+        if c == '{' { deep += 1 } else if c == '}' && deep > 0 { deep -= 1 }
+        at = past(css, at)
+    }
+    rest.push(css[from..css.len()])
+    (names, rest)
+}
+
+fn in_name(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' }
+
+/// The name that starts here.
+fn name_at(css: str, from: u64) -> str {
+    let to = from
+    while to < css.len() && in_name(css.byte(to)) { to += 1 }
+    css[from..to].clone()
+}
+
+/// What these rules name: numbers, alphabets and fonts.
+fn named(rules: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for key in ["@property", "@counter-style", "font-family:"] {
+        let pieces = rules.split(key)
+        for i in 1..pieces.len() {
+            let at: u64 = 0
+            while at < pieces[i].len() && !in_name(pieces[i].byte(at)) { at += 1 }
+            let x = name_at(pieces[i], at)
+            out.insert(x.clone(), (out.get(x) ?? 0) + 1)
+        }
+    }
+    out
+}
+
+/// The same with `tag` in front of those names. In HTML only within tags, as the rest is text to read.
+fn renamed(text: str, names: Map<str, u64>, tag: str, html: bool) -> str {
+    let out = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    let within = !html
+    while at < text.len() {
+        let c = text.byte(at)
+        if html && c == '<' { within = true } else if html && c == '>' { within = false }
+        if within && in_name(c) {
+            let name = name_at(text, at)
+            // `.letters` and `#letters` are something else.
+            let other = at > 0 && (text.byte(at - 1) == '.' || text.byte(at - 1) == '#')
+            if !other && (!html || name.starts_with("--")) && names.contains(name) {
+                out.push(text[from..at])
+                out.push(if name.starts_with("--") { "--$tag-${name[2..name.len()]}" } else { "$tag-$name" })
+                from = at + name.len()
+            }
+            at += name.len()
+        } else { at = if html { at + 1 } else { past(text, at) } }
+    }
+    out.push(text[from..text.len()])
+    out
+}

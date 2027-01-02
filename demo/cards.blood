@@ -5,9 +5,9 @@ const RANKS: [str; 7] = ["8", "9", "10", "J", "Q", "K", "A"]
 /// Nobody stacks cards neatly.
 const MESSY: [str; 7] = ["1.5", "-2", "0.5", "2", "-1", "-0.5", "1"]
 
-pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("A stack of cards", draw) } }
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Web } { page.publish("A stack of cards", { p => draw(mut p) }) } }
 
-fn draw(mut p: page.Page) {
+fn draw(mut p: page.Page) needs { page.Root, page.Clicks } {
     p.icon(dream.ICON, "icon.png")
     p.share("A deck of cards on real springs. Turn it around whenever you like.", "${dream.SITE}cards.html", "${dream.SITE}share-cards.jpg")
     p.css(LOOK)

@@ -1,0 +1,42 @@
+namespace page
+
+fn whats_wrong(inside: (mut Page) -> (), tag: str) -> str needs { std.tasks.Tasks, Output } {
+    try { let _ = write("x") { p => p.component(tag, "") { p => inside(mut p) } }?; "" } catch { Broken { why } => why, _ => "" }
+}
+
+test "a component keeps its rules to itself, but not the names of its numbers" {
+    let (html, _) = provide { std.tasks.PoolTasks, Web } { write("x") { p =>
+        p.css("p{color:red}")
+        p.component("long-cat#a", "<b>hi</b>") { p =>
+            p.css("@property --n{syntax:\"<number>\";inherits:true;initial-value:0}p{--n:1;--nn:2;top:var(--n)}")
+            p.html("<p style=\"--n:3\">--n<slot></slot></p>")
+        }
+    }? }
+    assert html.contains("<style>\np{color:red}\n</style>")
+    assert html.contains("<long-cat id=\"a\"><template shadowrootmode=open><style>\np{--long-cat-n:1;--nn:2;top:var(--long-cat-n)}\n</style><p style=\"--long-cat-n:3\">--n<slot></slot></p></template><style slot=-nowhere>@property --long-cat-n{syntax:\"<number>\";inherits:true;initial-value:0}</style><b>hi</b></long-cat>")
+}
+
+test "a custom element needs a hyphen, and can't have what looks from the root of the page" {
+    provide { std.tasks.PoolTasks, Web } {
+        assert whats_wrong({ p => p.text("hi") }, "cat").contains("hyphen") && whats_wrong({ p => p.text("hi") }, "long-cat") == ""
+        assert whats_wrong({ p => p.toggle("a", "on", "off") }, "long-cat").contains("switch")
+        assert whats_wrong({ p => p.css("@property --a{inherits:true}@property --a{inherits:false}") }, "long-cat").contains("twice")
+        assert whats_wrong({ p => p.component("fat-cat", "") { p => p.text("hi") } }, "long-cat").contains("another component")
+    }
+}
+
+test "only whole rules leave, and only from the top" {
+    let (names, rest) = apart("a{b:c}@counter-style x{symbols:\"}\" \"\\22\";suffix:\"\"}d{e:f}")
+    assert names == "@counter-style x{symbols:\"}\" \"\\22\";suffix:\"\"}" && rest == "a{b:c}d{e:f}"
+    for css in ["p::after{content:\"@font-face\"}b{color:red}", "@media print{@font-face{font-family:x}}", "/* @property { */p{color:red}"] {
+        let (none, all) = apart(css)
+        assert none == "" && all == css
+    }
+    assert apart("@property\n--x{syntax:'}'}p{color:red}") == ("@property\n--x{syntax:'}'}", "p{color:red}") && named("@property\n--x{syntax:'}'}").contains("--x")
+    assert apart("@font-face{font-family:x;src:url(data:font/ttf;base64,AA==)}p{font:1em x}").1 == "p{font:1em x}"
+}
+
+test "alphabets and fonts get the name in front, but not classes and texts" {
+    let names = named("@counter-style abc{system:fixed}@font-face{font-family:big;src:url(a)}")
+    assert renamed(".abc{content:counter(n, abc) \"abc\";font:1em big}", names, "a-b", false) == ".abc{content:counter(n, a-b-abc) \"abc\";font:1em a-b-big}"
+}

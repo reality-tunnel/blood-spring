@@ -22,7 +22,7 @@ const SHIPS: [(f64, f64, f64); 4] = [(300.0, 487.0, 0.5), (690.0, 485.0, 0.45), 
 /// What is different by day. `speed` is how many pixels a wave runs in a second.
 struct Show { title: str, src: str, says: str, speed: f64, day: bool }
 
-pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } {
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Web } {
     try {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "off" { std.sys.Stdio.write_out("<!doctype html><title>Silence</title>\n")?; return 0 }
@@ -49,7 +49,7 @@ pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } {
 fn late(far: f64, speed: f64) -> str { "--late:${spring.decimal((far / speed * 1000.0).round().to_i64(), 3)}s" }
 
 /// What stays: sky, sea, mast and ships, and the switch.
-fn scenery(mut p: page.Page) {
+fn scenery(mut p: page.Page) needs { page.Root, page.Clicks } {
     p.icon(dream.ICON, "icon.png")
     p.share("Cello at night, jazz by day, and a sky that moves to the music. All of it is HTML and CSS.", "https://reality-tunnel.github.io/blood-spring/radio.html", "https://reality-tunnel.github.io/blood-spring/share-radio.jpg")
     p.css(ROOM)
@@ -69,7 +69,7 @@ fn scenery(mut p: page.Page) {
 }
 
 /// A song, and the stars that play it.
-fn plays(mut p: page.Page, show: Show, sound: [f64], rate: u64) {
+fn plays(mut p: page.Page, show: Show, sound: [f64], rate: u64) needs { page.Root, page.Sound, page.Clicks } {
     p.css(ROOM)
     p.css(STARS)
     p.fit(".room", 1000, 720)

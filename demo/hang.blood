@@ -5,7 +5,7 @@ namespace hang
 /// Three pendulums, a long, a middle and a short one: seconds for one swing, and how soon it dies down.
 const SWINGS: [(f64, f64); 3] = [(2.6, 0.55), (1.9, 0.75), (1.35, 1.0)]
 
-pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("blood-spring", draw) } }
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Web } { page.publish("blood-spring", { p => draw(mut p) }) } }
 
 fn n(x: f64) -> str { page.tenth(x) }
 
@@ -48,7 +48,7 @@ fn on_thread(mut p: page.Page, class: str, long: f64, swing: u64, by: f64, falls
     p.html("</div>")
 }
 
-fn draw(mut p: page.Page) {
+fn draw(mut p: page.Page) needs { page.Root, page.Clicks } {
     p.icon(dream.ICON, "icon.png")
     p.share("CSS physics compiled from Blood, mostly used here to swing a Pong cabinet around.", "${dream.SITE}hang.html", "${dream.SITE}share-hang.jpg")
     p.css(LOOK)

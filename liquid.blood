@@ -26,7 +26,7 @@ const GRAVITY: f64 = 1500.0
 /// It fills an element that is positioned and has a size. It gets a `back`, a `rim` and a `front` of liquid, and a `fall`, all
 /// with the name before it, for the page to colour. The mouse stirs it. What is
 /// inside swims between its back and its front, see `afloat`.
-pub fn Page.liquid(mut p: Page, name: str, l: Liquid, inside: (mut Page) -> ()) {
+pub fn Page.liquid(mut p: Page, name: str, l: Liquid, inside: (mut Page) -> ()) needs { page.Root } {
     let fall = std.f64.sqrt(2.0 * (l.level - l.drip_from) / GRAVITY)
     let rounds = (l.drips * 10.0).round()
     let cells: Vec<Cell> = [

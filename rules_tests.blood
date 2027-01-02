@@ -1,0 +1,53 @@
+namespace rules
+
+/// The names of the rules that a piece of a page breaks.
+fn broken(html: str, kind: Kind = .Part) -> str {
+    let out = ""
+    for f in faults(html, kind) { out.push("${if out == "" { "" } else { " " }}${f.rule}") }
+    out
+}
+
+test "each rule finds its mistake, and lets the same thing pass once it's right" {
+    for (rule, bad, good) in [
+        ("image-alt", "<img src=a.png>", "<img src=a.png alt=\"A cow\">")
+        ("image-alt", "<img src=a.png>", "<img src=a.png alt=\"\">")
+        ("image-alt", "<img src=a.png>", "<img src=a.png role=presentation>")
+        ("presentation-role-conflict", "<img src=a.png role=none tabindex=0>", "<img src=a.png role=none>")
+        ("svg-img-alt", "<svg role=img></svg>", "<svg role=img><title>A cow</title></svg>")
+        ("button-name", "<button></button>", "<button>Go</button>")
+        ("button-name", "<button><svg></svg></button>", "<button aria-label=Go><svg></svg></button>")
+        ("button-name", "<button><i aria-hidden=true>x</i></button>", "<button><img src=a.png alt=Go></button>")
+        ("link-name", "<a href=x></a>", "<a href=x>There</a>")
+        ("frame-title", "<iframe src=x></iframe>", "<iframe src=x title=Pong></iframe>")
+        ("label", "<input id=a>", "<label for=a>Name</label><input id=a>")
+        ("label", "<input>", "<label>Name <input></label>")
+        ("label", "<label for=a></label><input id=a>", "<input type=hidden>")
+        ("label", "<textarea></textarea>", "<textarea aria-label=Name></textarea>")
+        ("tabindex", "<p tabindex=3>x</p>", "<p tabindex=0>x</p>")
+        ("duplicate-id", "<p id=a>x</p><p id=a>y</p>", "<p id=a>x</p><p id=b>y</p>")
+        ("heading-order", "<h1>a</h1><h3>b</h3>", "<h1>a</h1><h2>b</h2><h3>c</h3><h1>d</h1>")
+        ("empty-heading", "<h2></h2>", "<h2>a</h2>")
+        ("aria-hidden-focus", "<div aria-hidden=true><a href=x>y</a></div>", "<div aria-hidden=true><a>y</a></div>")
+        ("meta-viewport", "<meta name=viewport content=\"user-scalable=no\">", "<meta name=viewport content=\"width=device-width\">")
+        ("no-script", "<script>1</script>", "<style>a{}</style>")
+        ("no-script", "<p onclick=x>a</p>", "<p>on</p>")
+    ] {
+        assert broken(bad) == rule
+        assert broken(good) == ""
+    }
+}
+
+test "only a whole page needs a title and a language, and only a picture can't be pressed" {
+    assert broken("<!doctype html><html><p>x</p></html>", .Whole) == "html-has-lang document-title"
+    assert broken("<!doctype html><html lang=en><title>T</title><p>x</p></html>", .Whole) == ""
+    assert broken("<button>Go</button>", .Picture) == "picture" && broken("<p>x</p>", .Picture) == ""
+}
+
+test "what is hidden from a screen reader needs no name" {
+    assert broken("<div aria-hidden=true><img src=a.png></div>") == ""
+}
+
+test "it says where" {
+    let all = faults("<p>x</p><img id=cow src=a.png>", .Part)
+    assert all.len() == 1 && all[0].why.contains("<img id=\"cow\" src=\"a.png\">")
+}

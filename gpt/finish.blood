@@ -13,13 +13,16 @@ const OTHERS: u64 = 8
 const ROWS: [str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm", "-: #("]
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, page.Web } {
         try {
             let mind = dream.remember(std.sys.Fs.read_text("gpt/css.txt")?)?
             let (html, _) = draw(mind)?
             std.sys.Stdio.write_out(html)?
             0
-        } catch { _ => { std.sys.Stdio.eprintln("usage: finish > demo/finish.html"); 1 } }
+        } catch {
+            page.Broken { why } | spring.TooHard { why } => { std.sys.Stdio.eprintln(why); 1 }
+            _ => { std.sys.Stdio.eprintln("usage: finish > demo/finish.html"); 1 }
+        }
     }
 }
 
@@ -32,7 +35,7 @@ fn key(mut p: page.Page, m: dream.Mind, at: u64, sign: str) {
 fn keyboard(mut p: page.Page, m: dream.Mind, at: u64) {
     p.tag("span.keys") { p =>
         // Nothing typed here yet.
-        p.html("<input type=radio name=at$at id=none$at value=none checked>")
+        p.html("<input type=radio name=at$at id=none$at value=none checked aria-label=\"Nothing typed\">")
         for r in 0..ROWS.len() {
             p.tag("span") { p =>
                 if at < KEYS { for k in 0..ROWS[r].len() { key(mut p, m, at, ROWS[r][k..k + 1].clone()) } }
@@ -42,7 +45,7 @@ fn keyboard(mut p: page.Page, m: dream.Mind, at: u64) {
     }
 }
 
-fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks } fails { page.Broken, spring.TooHard } {
+fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks, page.Output } fails { page.Broken, spring.TooHard } {
     let end = m.letters.len()
     let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "", listens: true }
     b.think()

@@ -22,7 +22,7 @@ const PALM: f64 = 42.0
 const HAND: f64 = 2400.0
 
 /// Has to be directly in an element that is `wide` by `high`, is positioned and hides what sticks out.
-pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) {
+pub fn Page.throws(mut p: Page, name: str, t: Thrown, inside: (mut Page) -> ()) needs { Clicks, Root } {
     let r = t.size / 2.0
     for end in ["w", "h"] {
         p.css("@property --$name-$end{syntax:\"<number>\";inherits:true;initial-value:${exact(HAND)}}@keyframes $name-$end{from{--$name-$end:${exact(LONG)}}to{--$name-$end:0}}")

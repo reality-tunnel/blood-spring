@@ -32,7 +32,7 @@ pub struct Song {
 fn Song.look(s: Song) -> u64 { if s.hits { 256 } else { 1024 } }
 
 /// The player, which goes on and on, and how the bands move. Band `bands` is all of them together.
-pub fn Page.song(mut p: Page, name: str, s: Song) {
+pub fn Page.song(mut p: Page, name: str, s: Song) needs { Clicks, Sound, Root } {
     if !p.takes(name) { return }
     if s.bands == 0 || s.bands > 64 || !(s.low > 0.0) || !(s.high > s.low) || s.high > s.rate.to_f64() / 2.0 { p.wrong = "$name: a song needs 1 to 64 bands, from low to high, and no higher than half its rate"; return }
     if !(s.every >= 0.02) || s.sound.len() < 2048 { p.wrong = "$name: this is too short, or looked at too often"; return }

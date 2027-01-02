@@ -5,5 +5,6 @@ Package {
     deps: [
         Dep { name: "audio", source: .Blood, caps: [] }
         Dep { name: "flac", source: .Blood, caps: [] }
+        Dep { name: "html", source: .Blood }
     ]
 }

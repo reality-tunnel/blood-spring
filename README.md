@@ -25,6 +25,9 @@ It turns Blood into one HTML file without JavaScript, and everything in it moves
 
 Clone it. You need Blood 0.0.30 (https://github.com/anomalyco/blood) and just.
 The comments are the docs. Start with page.blood, then what you need:
+  output.blood  what comes out: a page, an element for any other page, or a picture for a README. What it can't do is a compile error
+  rules.blood   what has to be true for people who can't see, hear or hold a mouse. A page that breaks one isn't written
+  component.blood  custom elements without script
   time.blood    what happens by itself, and any motion you can calculate
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs

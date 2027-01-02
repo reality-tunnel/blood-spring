@@ -1,0 +1,117 @@
+/// What has to be true of every page, so that somebody can use it who can't see, hear or hold a mouse. They read the finished
+/// page, so it doesn't matter how it was written. The names are those of the same rules in axe, where they are explained:
+/// https://dequeuniversity.com/rules/axe
+///
+/// A page that passes isn't good yet. Only what is known to be a mistake isn't in it.
+namespace rules
+
+/// A rule that is broken, and where.
+@derive(Eq, Show)
+pub struct Fault { pub rule: str, pub why: str }
+
+/// What the page is for: nobody can press anything in a picture, and an element has no title of its own.
+@derive(Copy, Eq)
+pub enum Kind { Whole, Part, Picture }
+
+const PRESSED: [str; 11] = ["a", "button", "input", "select", "textarea", "label", "summary", "audio", "video", "iframe", "form"]
+
+fn among(x: str, all: [str]) -> bool {
+    for a in all { if a == x { return true } }
+    false
+}
+
+fn attr(t: html.Tree, i: u64, name: str) -> str { (t.attr(i, name) ?? "").trim().clone() }
+
+/// Who an element is in. The first one is in itself.
+fn parents(t: html.Tree) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled(t.nodes().len(), 0)
+    for i in 0..t.nodes().len() { for k in t.children(i) { out[k] = i } }
+    out
+}
+
+/// What a screen reader would call it: what it is told, or the words in it, or what is on the pictures in it.
+fn name(t: html.Tree, i: u64, ids: Map<str, u64>) -> str {
+    for other in attr(t, i, "aria-labelledby").split_whitespace() { if ids.contains(other) { return t.text_content(ids.get(other) ?? 0).trim().clone() } }
+    for a in ["aria-label", "alt", "title"] { let x = attr(t, i, a); if x != "" { return x } }
+    if t.nodes()[i].tag == "svg" { for k in t.children(i) { if t.nodes()[k].tag == "title" { return t.text_content(k).trim().clone() } } }
+    let out = ""
+    for k in t.children(i) {
+        if attr(t, k, "aria-hidden") == "true" { continue }
+        out.push(if t.nodes()[k].tag == "" { t.nodes()[k].text.trim().clone() } else { name(t, k, ids) })
+    }
+    out
+}
+
+/// Whether Tab gets there.
+fn focused(t: html.Tree, i: u64) -> bool {
+    let tag = t.nodes()[i].tag.clone()
+    let tab = std.num.parse_i64(attr(t, i, "tabindex")) ?? -2
+    if tab >= 0 { return true }
+    if tab == -1 || t.has_attr(i, "disabled") { return false }
+    if tag == "input" { return attr(t, i, "type") != "hidden" }
+    if tag == "a" { return t.has_attr(i, "href") }
+    (tag == "audio" && t.has_attr(i, "controls")) || among(tag, ["button", "select", "textarea", "summary", "iframe"])
+}
+
+/// A tag as it is written, so that it can be found.
+fn said(t: html.Tree, i: u64) -> str {
+    let n = t.nodes()[i]
+    let out = "<${n.tag}"
+    for a in ["id", "class", "name", "type", "src", "href"] { let x = attr(t, i, a); if x != "" { out.push(" $a=\"${if x.len() > 40 { "..." } else { x }}\"") } }
+    "$out>"
+}
+
+/// All faults of a page, each kind at each place once.
+pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
+    let t = html.parse(std.bytes.of_str(page)) catch { _ => return [Fault { rule: "html", why: "nobody can read this as HTML" }] }
+    let out: Vec<Fault> = []
+    let n = t.nodes().len()
+    let up = parents(t)
+    let ids: Map<str, u64> = Map.new()
+    let labelled: Map<str, str> = Map.new()
+    for i in 0..n {
+        let id = attr(t, i, "id")
+        if id != "" { if ids.contains(id) { out.push(Fault { rule: "duplicate-id", why: "two elements are called `$id`" }) } else { ids.insert(id, i) } }
+    }
+    for i in 0..n { if t.nodes()[i].tag == "label" { let to = attr(t, i, "for"); let x = name(t, i, ids); if to != "" && x != "" { labelled.insert(to, x) } } }
+    let heading: u64 = 0
+    for i in 0..n {
+        let tag = t.nodes()[i].tag.clone()
+        if tag == "" { continue }
+        let here = said(t, i)
+        let role = attr(t, i, "role")
+        let hidden = false
+        let label = false
+        let at = i
+        while at != 0 { if attr(t, at, "aria-hidden") == "true" { hidden = true }; if t.nodes()[at].tag == "label" && name(t, at, ids) != "" { label = true }; at = up[at] }
+        if tag == "script" { out.push(Fault { rule: "no-script", why: "there is a script on the page" }) }
+        for a in t.nodes()[i].attrs { if a.name.starts_with("on") && a.name.len() > 4 { out.push(Fault { rule: "no-script", why: "$here has the script `${a.name}`" }) } }
+        if kind == .Picture && among(tag, PRESSED) { out.push(Fault { rule: "picture", why: "$here is for somebody who can press it, and nobody can do that in a picture" }) }
+        if hidden { if focused(t, i) { out.push(Fault { rule: "aria-hidden-focus", why: "$here is hidden from a screen reader, but Tab goes there" }) }; continue }
+        let nice = role == "presentation" || role == "none"
+        if tag == "img" {
+            if nice && focused(t, i) { out.push(Fault { rule: "presentation-role-conflict", why: "$here says it's only there to look nice, but Tab goes there" }) }
+            if !nice && !t.has_attr(i, "alt") && name(t, i, ids) == "" { out.push(Fault { rule: "image-alt", why: "$here doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
+        }
+        if tag == "svg" && role == "img" && name(t, i, ids) == "" { out.push(Fault { rule: "svg-img-alt", why: "$here doesn't say what is on it" }) }
+        if (tag == "button" || role == "button") && name(t, i, ids) == "" { out.push(Fault { rule: "button-name", why: "$here has no name" }) }
+        if tag == "a" && t.has_attr(i, "href") && name(t, i, ids) == "" { out.push(Fault { rule: "link-name", why: "$here has no name" }) }
+        if tag == "iframe" && attr(t, i, "title") == "" && attr(t, i, "aria-label") == "" { out.push(Fault { rule: "frame-title", why: "$here has no title" }) }
+        if among(tag, ["input", "select", "textarea"]) && attr(t, i, "type") != "hidden" {
+            let button = among(attr(t, i, "type"), ["submit", "reset", "button"])
+            let told = labelled.contains(attr(t, i, "id")) || label || attr(t, i, "aria-label") != "" || attr(t, i, "title") != "" || name(t, i, ids) != "" || button
+            if !told { out.push(Fault { rule: "label", why: "$here has no label" }) }
+        }
+        if (std.num.parse_i64(attr(t, i, "tabindex")) ?? 0) > 0 { out.push(Fault { rule: "tabindex", why: "$here makes Tab jump around" }) }
+        if tag == "meta" && attr(t, i, "name") == "viewport" && (attr(t, i, "content").contains("user-scalable=no") || attr(t, i, "content").contains("maximum-scale=1")) { out.push(Fault { rule: "meta-viewport", why: "nobody can zoom in" }) }
+        if tag.len() == 2 && tag.byte(0) == 'h' && tag.byte(1) >= '1' && tag.byte(1) <= '6' {
+            let level = (tag.byte(1) - '0').to_u64()
+            if heading > 0 && level > heading + 1 { out.push(Fault { rule: "heading-order", why: "$here comes after an h$heading, and what is in between is missing" }) }
+            if name(t, i, ids) == "" { out.push(Fault { rule: "empty-heading", why: "$here is empty" }) }
+            heading = level
+        }
+        if kind == .Whole && tag == "html" && attr(t, i, "lang") == "" { out.push(Fault { rule: "html-has-lang", why: "the page doesn't say which language it is in" }) }
+    }
+    if kind == .Whole && (t.title() ?? "").trim() == "" { out.push(Fault { rule: "document-title", why: "the page has no title" }) }
+    out
+}

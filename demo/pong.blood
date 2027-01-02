@@ -27,11 +27,11 @@ const BEAT: page.News = page.News { name: "beat" }
 /// The same for whoever has the game on their page.
 const LOST: page.News = page.News { name: "lost-pong" }
 
-pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { page.publish("Pong", draw) } }
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Web } { page.publish("Pong", { p => draw(mut p) }) } }
 
 fn n(x: f64) -> str { page.tenth(x) }
 
-fn draw(mut p: page.Page) {
+fn draw(mut p: page.Page) needs { page.Root } {
     p.icon(dream.ICON, "icon.png")
     p.share("Pong. In CSS. The ball, the other player and the score live in the style sheet.", "${dream.SITE}pong.html", "${dream.SITE}share-pong.jpg")
     p.css(LOOK)
@@ -40,7 +40,7 @@ fn draw(mut p: page.Page) {
 }
 
 /// The game itself, for any page.
-fn court(mut p: page.Page) {
+fn court(mut p: page.Page) needs { page.Root } {
     p.css(COURT)
     let bat = spring.Spring { stiffness: 900.0, damping: 42.0 }.curve(0.004) catch { spring.TooHard { why } => { p.wrong = why; return } }
     for name in ["row", "key"] { p.css("@property --$name{syntax:\"<number>\";inherits:true;initial-value:${if name == "row" { "-1" } else { "${KEYS / 2 - 1}.5" }}}") }
@@ -51,8 +51,8 @@ fn court(mut p: page.Page) {
             // moves on from where it is, whoever has brought it there. Play and every click choose the one in the
             // middle, or the keys would go elsewhere. Safari only gives a button the keyboard with a `tabindex`.
             for i in 0..KEYS {
-                if i == KEYS / 2 { p.html("<input type=radio name=row id=hand tabindex=0>") }
-                p.html("<input type=radio name=row id=k$i tabindex=0>")
+                if i == KEYS / 2 { p.html("<input type=radio name=row id=hand tabindex=0 aria-label=Bat>") }
+                p.html("<input type=radio name=row id=k$i tabindex=0 aria-label=Bat>")
                 p.css(".field:has(#k$i:checked){--key:$i}")
             }
             for i in 0..ROWS { p.css(".field:has(.r$i:hover){--row:${n(HIGH * (i.to_f64() + 0.5) / ROWS.to_f64())}}") }

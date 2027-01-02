@@ -32,13 +32,13 @@ fn exact(x: f64) -> str { spring.decimal((x * 1_000_000.0).round().to_i64(), 6) 
 /// Runs as long as `while` holds, a selector like `:root:has(#go:checked)`, and starts anew each time. One
 /// round takes `every` seconds, at least 0.1: both halves need a picture, and a slow computer has fewer. Inside, `var(--name)` is the
 /// newest number.
-pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+pub fn Page.machine(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) needs { Root } {
     p.works(selector, running, every, steps, cells, false, inside)
 }
 
 /// The same, but what is inside stands beside the machine and not in it. A browser works out everything in a machine
 /// anew for each picture, which is too much for a whole page. Here only those that ask with `p.hears` are.
-pub fn Page.machine_beside(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) {
+pub fn Page.machine_beside(mut p: Page, selector: str, running: str, every: f64, steps: [Step], cells: [Cell], inside: (mut Page) -> ()) needs { Root } {
     for c in cells { p.css("@property --${c.name}-heard{syntax:\"<number>\";inherits:false;initial-value:${exact(c.start)}}@keyframes hear-${c.name}{from{--${c.name}-heard:${exact(c.high)}}to{--${c.name}-heard:${exact(c.low)}}}") }
     p.works(selector, running, every, steps, cells, true, inside)
 }
