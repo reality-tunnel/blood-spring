@@ -43,7 +43,7 @@ fn Look.attr(l: Look, i: u64, name: str) -> str { (l.tree.attr(i, name) ?? "").t
 fn Look.find(l: Look, i: u64, id: str) -> Option<u64> { let key = "${l.root[i]} $id"; if l.ids.contains(key) { .Some(l.ids.get(key) ?? 0) } else { .None } }
 
 fn Look.of(page: str) -> Look fails { html.ParseError } {
-    let tree = html.parse(std.bytes.of_str(page))?
+    let tree = html.parse(std.bytes.of_str(page), html.ParseOptions { max_depth: 4096 })?
     let n = tree.nodes().len()
     let l = Look { tree, up: Vec.filled(n, 0), root: Vec.filled(n, 0), seen: Vec.filled(n, Seen.All), wall: Vec.filled(n, 0), ids: Map.new() }
     // Whoever is around comes before what is inside.
@@ -75,7 +75,7 @@ fn Look.inside(l: Look, i: u64) -> Vec<u64> {
 fn Look.told(l: Look, i: u64) -> str {
     let out = ""
     for other in l.attr(i, "aria-labelledby").split_whitespace() {
-        if l.find(i, other) is .Some(k) { out.push(if l.told_plainly(k) == "" { l.tree.text_content(k).trim().clone() } else { l.told_plainly(k) }) }
+        if l.find(i, other) is .Some(k) { out.push(l.called(k, false)) }
     }
     if out == "" { l.told_plainly(i) } else { out }
 }
@@ -88,26 +88,32 @@ fn Look.told_plainly(l: Look, i: u64) -> str {
 }
 
 /// What a screen reader would call it: what it is told, or the words in it, or what is on the pictures in it.
-fn Look.name(l: Look, i: u64) -> str {
-    let out = l.told(i)
+fn Look.name(l: Look, i: u64) -> str { l.called(i, true) }
+
+/// Who is told its name by another one (`far`) doesn't ask that one who tells it, or two could ask each other forever.
+fn Look.called(l: Look, i: u64, far: bool) -> str {
+    let out = if far { l.told(i) } else { l.told_plainly(i) }
     if out != "" { return out }
     for k in l.inside(i) {
         if l.seen[k] != .All && l.seen[k] != l.seen[i] { continue }
         let tag = l.tag(k)
         // What is chosen or typed is no name.
         if among(tag, ["style", "script", "select", "textarea", "input"]) { continue }
-        out.push(if tag == "" { l.tree.nodes()[k].text.trim().clone() } else { l.name(k) })
+        out.push(if tag == "" { l.tree.nodes()[k].text.trim().clone() } else { l.called(k, far) })
     }
     out
 }
 
 /// Whether Tab gets there.
 fn Look.focused(l: Look, i: u64) -> bool {
-    let tab = std.num.parse_i64(l.attr(i, "tabindex")) ?? -2
-    if tab == -1 || l.tree.has_attr(i, "disabled") { return false }
-    if tab >= 0 { return true }
+    if l.tree.has_attr(i, "disabled") { return false }
+    let tab = std.num.parse_i64(l.attr(i, "tabindex")) catch { _ => if l.plainly_focused(i) { 0 } else { -1 } }
+    tab >= 0
+}
+
+fn Look.plainly_focused(l: Look, i: u64) -> bool {
     match l.tag(i) {
-        "input" => l.attr(i, "type") != "hidden"
+        "input" => std.text.ascii_lower_str(l.attr(i, "type")) != "hidden"
         "a" => l.tree.has_attr(i, "href")
         "audio" => l.tree.has_attr(i, "controls")
         "video" => l.tree.has_attr(i, "controls")
@@ -174,8 +180,9 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
         if l.seen[i] == .Eyes { if l.focused(i) { out.push(Fault { rule: "aria-hidden-focus", why: "$here is hidden from a screen reader, but Tab goes there" }) }; continue }
         let role = l.attr(i, "role")
         let nice = role == "presentation" || role == "none"
+        if nice && l.focused(i) { out.push(Fault { rule: "presentation-role-conflict", why: "$here says it's only there to look nice, but Tab goes there" }) }
+        if role == "img" && tag != "img" && tag != "svg" && l.told(i) == "" { out.push(Fault { rule: "role-img-alt", why: "$here doesn't say what is on it" }) }
         if tag == "img" {
-            if nice && l.focused(i) { out.push(Fault { rule: "presentation-role-conflict", why: "$here says it's only there to look nice, but Tab goes there" }) }
             if !nice && !l.tree.has_attr(i, "alt") && l.told(i) == "" { out.push(Fault { rule: "image-alt", why: "$here doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
         }
         if tag == "svg" && role == "img" {
@@ -184,7 +191,7 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
             if title == "" { out.push(Fault { rule: "svg-img-alt", why: "$here doesn't say what is on it" }) }
         }
         if (tag == "button" || role == "button" && !among(tag, ["input", "img"])) && !labelled[i] && l.name(i) == "" { out.push(Fault { rule: "button-name", why: "$here has no name" }) }
-        if tag == "a" && l.tree.has_attr(i, "href") && l.name(i) == "" { out.push(Fault { rule: "link-name", why: "$here has no name" }) }
+        if (tag == "a" && l.tree.has_attr(i, "href") || role == "link") && l.name(i) == "" { out.push(Fault { rule: "link-name", why: "$here has no name" }) }
         if tag == "iframe" && l.told(i) == "" && !nice { out.push(Fault { rule: "frame-title", why: "$here has no title" }) }
         if among(tag, ["input", "select", "textarea"]) { let rule = l.unnamed(i, labelled[i]); if rule != "" { out.push(Fault { rule, why: "$here has no label" }) } }
         if (std.num.parse_i64(l.attr(i, "tabindex")) ?? 0) > 0 { out.push(Fault { rule: "tabindex", why: "$here makes Tab jump around" }) }

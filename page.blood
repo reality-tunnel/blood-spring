@@ -31,6 +31,8 @@ pub struct Page {
     wrong: str
     /// The language of its words, and the rules for everybody that it breaks on purpose, with the reason.
     lang: str = "en", excused: Vec<(str, str)> = []
+    /// SVG behind it all.
+    behind: str = ""
 }
 
 /// The places of a scene, as in CSS.
@@ -115,19 +117,19 @@ pub fn Page.html(mut p: Page, html: str) { p.body.push(html) }
 pub fn Page.css(mut p: Page, css: str) { p.css.push(css); p.css.push("\n") }
 
 /// The little picture in the tab, as SVG, and the address of a PNG for phones that keep the page.
-pub fn Page.icon(mut p: Page, svg: str, png: str) {
+pub fn Page.icon(mut p: Page, svg: str, png: str) needs { Root } {
     let inside = picture(svg)
     p.head.push("<link rel=\"icon\" href=\"${inside[5..inside.len() - 2]}\">\n<link rel=\"apple-touch-icon\" href=\"$png\">\n")
 }
 
 /// How a link to the page looks elsewhere: a sentence and a picture, both addresses in full.
-pub fn Page.share(mut p: Page, text: str, url: str, picture: str) {
+pub fn Page.share(mut p: Page, text: str, url: str, picture: str) needs { Root } {
     for (name, value) in [("og:title", p.title.clone()), ("og:description", text.clone()), ("og:type", "website"), ("og:url", url.clone()), ("og:image", picture.clone())] { p.head.push("<meta property=\"$name\" content=\"${escaped(value)}\">\n") }
     p.head.push("<meta name=\"description\" content=\"${escaped(text)}\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n")
 }
 
 /// A switch with one text for each way. A scene after it is open while it is on.
-pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) needs { Clicks, Root } {
+pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) needs { Root } {
     p.when = ":root:has(#$id:checked)"
     p.freely = false
     p.body.push("<input type=checkbox id=$id class=switch aria-label=\"${escaped(open)}\"><label for=$id class=switch></label>")
@@ -140,7 +142,7 @@ pub fn Page.toggle(mut p: Page, id: str, open: str, close: str) needs { Clicks, 
 /// A spring that is sent back halfway moves like one that goes on, plus a new one the other way. So
 /// three layers take turns, and each click sends only the one that has rested longest. That takes six
 /// states, and the label in sight always leads to the next.
-pub fn Page.swing(mut p: Page, id: str, open: str, close: str) needs { Clicks, Root } {
+pub fn Page.swing(mut p: Page, id: str, open: str, close: str) needs { Root } {
     p.when = ":root:has(#$id-1:checked,#$id-3:checked,#$id-5:checked)"
     p.freely = true
     for i in 0..6u64 { p.body.push("<input type=radio name=$id id=$id-$i class=switch${if i == 0 { " checked" } else { "" }}>") }
@@ -154,7 +156,7 @@ pub fn Page.swing(mut p: Page, id: str, open: str, close: str) needs { Clicks, R
 }
 
 /// One of several, the first to begin with. `p.springs("very calm", ...)` is for the choice "Very calm".
-pub fn Page.choice(mut p: Page, name: str, texts: [str]) needs { Clicks, Root } {
+pub fn Page.choice(mut p: Page, name: str, texts: [str]) needs { Root } {
     p.choices.push([plain(x) for x in texts])
     for i in 0..texts.len() {
         let id = plain(texts[i])
@@ -312,26 +314,16 @@ pub fn write(title: str, inside: (mut Page) -> ()) -> (str, str) needs { std.tas
         }
     }
     let text = Output.finishes(p, moves)?
-    let left = p.leaves_out(text, match Output.name() { "Web" => .Whole, "Picture" => .Picture, _ => .Part })
+    let left = p.leaves_out(text, Output.kind())
     if left != "" { fail Broken { why: left } }
     (text, p.scene)
 }
 
 fn blank(title: str) -> Page { Page { title: title.clone(), head: "", css: "", body: "", scene: "", feels: "", opens: [], closes: [], choices: [], inside: [], previous: [""], between: 0, when: "", freely: false, plays: 0, turning: "", stations: 0, cells: [], wrong: "" } }
 
-/// The same as an SVG with the page inside, `wide` and `high` in pixels. It moves and thinks in an `<img>`
-/// too, for example in a README. Nobody can click in there, so it needs a clock of its own. `drawing` is
-/// SVG behind it. What turns or stands at a fixed place belongs there: in an image that isn't shown in
-/// its own size, WebKit puts such HTML in the wrong place.
-pub fn image(title: str, wide: u64, high: u64, drawing: str, inside: (mut Page) -> ()) -> str fails { Broken } {
-    let p = blank(title)
-    inside(mut p)
-    if p.wrong != "" { fail Broken { why: p.wrong } }
-    let text = framed(p, "", wide, high, drawing)
-    let left = p.leaves_out(text, .Picture)
-    if left != "" { fail Broken { why: left } }
-    text
-}
+/// SVG behind a picture. What turns or stands at a fixed place belongs there: in an image that isn't shown in its own size,
+/// WebKit puts such HTML in the wrong place.
+pub fn Page.draws(mut p: Page, svg: str) { p.behind.push(svg) }
 
 /// For `main`: prints the page, or its scene if the program is called with `scene`.
 pub fn publish(title: str, inside: (mut Page) -> ()) -> u8 needs { std.sys.Stdio, std.sys.Env, std.tasks.Tasks, Output } {

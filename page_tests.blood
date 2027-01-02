@@ -55,7 +55,7 @@ test "a flight keeps its promise and refuses springs that swing too far" {
     assert refused
 }
 
-fn little(mut p: Page) needs { Clicks, Root } {
+fn little(mut p: Page) needs { Root } {
     p.swing("go", "There", "Back")
     p.springs("", "pull: 400; link: 300; drag: 30")
     p.div(".around") { p => p.scene(".s", size: "90px 90px") { p =>
@@ -135,7 +135,7 @@ test "previous is the part before, or the one around, and only if it has a sprin
 }
 
 test "an image is one SVG with the page in it" {
-    let svg = image("a \"b\"", 90, 60, "<rect/>") { p => p.css("b { content: '<' }"); p.put("p.x", "1 < 2") }?
+    let (svg, _) = provide { std.tasks.PoolTasks, Picture(90, 60) } { write("a \"b\"") { p => p.draws("<rect/>"); p.css("b { content: '<' }"); p.put("p.x", "1 < 2") }? }
     assert svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 90 60\"") && svg.contains("aria-label=\"a &quot;b&quot;\"")
     assert svg.contains("<![CDATA[\nb { content: '<' }\n]]>") && svg.contains("<rect/><foreignObject") && svg.contains("<p class=\"x\">1 &lt; 2</p></div></foreignObject></svg>")
 }
@@ -144,7 +144,7 @@ test "a choice can have any text" {
     assert plain("Very calm") == "very-calm" && plain("x2!") == "x2-" && plain("2 Fast") == "n2-fast" && chosen("Very calm") == ".very-calm, :root:has(#very-calm:checked)" && chosen("") == ":root"
 }
 
-fn springs_for(opens: [str], closes: [str]) -> str needs { Clicks, Root } {
+fn springs_for(opens: [str], closes: [str]) -> str needs { Root } {
     let p = blank("")
     p.choice("feel", ["Calm", "2 Fast"])
     p.choice("colour", ["Red", "Blue"])

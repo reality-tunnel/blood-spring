@@ -58,7 +58,7 @@ test "a liquid is level when nothing moves it, and keeps within its walls" {
 test "a number that is told can be heard further out" {
     let p = empty()
     let lost = News { name: "lost" }
-    p.listens(".all", [lost.clone()]) { p => p.div(".deep") { p => p.tells(lost, "var(--x)") } }
+    provide { Web } { p.listens(".all", [lost.clone()]) { p => p.div(".deep") { p => p.tells(lost, "var(--x)") } } }
     assert p.wrong == "" && p.body == "<div class=n1><div class=\"all\"><div class=\"deep\"><div class=tells><u class=tells-lost></u></div></div></div></div>"
     assert p.css.contains(".n1{timeline-scope:--lost-box}.n1>*{animation:up-lost linear both;animation-timeline:--lost-box}") && p.css.contains(".tells-lost{top:calc((clamp(0,var(--x),1) - 0)*4000px + .0078px);view-timeline:--lost-box block}")
 }

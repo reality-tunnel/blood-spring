@@ -49,7 +49,7 @@ pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Web } {
 fn late(far: f64, speed: f64) -> str { "--late:${spring.decimal((far / speed * 1000.0).round().to_i64(), 3)}s" }
 
 /// What stays: sky, sea, mast and ships, and the switch.
-fn scenery(mut p: page.Page) needs { page.Root, page.Clicks } {
+fn scenery(mut p: page.Page) needs { page.Root } {
     p.icon(dream.ICON, "icon.png")
     p.share("Cello at night, jazz by day, and a sky that moves to the music. All of it is HTML and CSS.", "https://reality-tunnel.github.io/blood-spring/radio.html", "https://reality-tunnel.github.io/blood-spring/share-radio.jpg")
     p.css(ROOM)
@@ -69,7 +69,7 @@ fn scenery(mut p: page.Page) needs { page.Root, page.Clicks } {
 }
 
 /// A song, and the stars that play it.
-fn plays(mut p: page.Page, show: Show, sound: [f64], rate: u64) needs { page.Root, page.Sound, page.Clicks } {
+fn plays(mut p: page.Page, show: Show, sound: [f64], rate: u64) needs { page.Root } {
     p.css(ROOM)
     p.css(STARS)
     p.fit(".room", 1000, 720)

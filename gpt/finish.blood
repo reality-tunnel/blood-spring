@@ -45,7 +45,7 @@ fn keyboard(mut p: page.Page, m: dream.Mind, at: u64) {
     }
 }
 
-fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks, page.Output } fails { page.Broken, spring.TooHard } {
+fn draw(m: dream.Mind) -> (str, str) needs { std.tasks.Tasks, page.Output, page.Root } fails { page.Broken, spring.TooHard } {
     let end = m.letters.len()
     let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "", listens: true }
     b.think()
