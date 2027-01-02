@@ -1,7 +1,7 @@
 namespace markup
 
 @derive(markup.Html, markup.Picture)
-pub service Cows {
+pub shareable service Cows {
     /// <figure>
     ///   <img src="cow.png" alt="$what"/>
     ///   <figcaption>$what is gone, for $$5</figcaption>
@@ -31,7 +31,7 @@ test "what is filled in stays text, wherever it stands" {
     provide { Cows.Picture() } { assert Cows.both("1", "2", "x") == "<p class=\"a x\">über 12</p>" }
 }
 
-fn why_not(text: str, names: [str]) -> str { try { places(pieces(text, names)?, names)?; "" } catch { std.meta.Refused { reason, .. } => reason } }
+fn why_not(text: str, names: [str]) -> str { try { places(text, pieces(text, names)?, names)?; "" } catch { std.meta.Refused { reason, .. } => reason } }
 
 test "nothing can be filled in where it could become something else" {
     for (text, why) in [
@@ -42,9 +42,14 @@ test "nothing can be filled in where it could become something else" {
         // Quotes that are none, and words that look like something else.
         ("<p title='\"' class=$$a>", "double quotes"), ("<!-- \" --><p class=$$a>", "double quotes"), ("<p a\"b=$$a>", "double quotes"), ("<!-- $$a -->", "comment"), ("<!-- > \" $$a -->", "comment")
         ("<p data-action=\"$$a\">x</p>", ""), ("<style-card>$$a</style-card>", ""), ("<p title=\"<style\">$$a</p>", ""), ("a < b $$a", ""), ("<style media=\"x\">b{}$$a", "style sheet"), ("<p title='x>'>$$a</p>", ""), ("<object data=\"$$a\">", "address")
-        ("<p>$$b</p>", "no parameter `b`"), ("5 $$", "a dollar is")
+        ("<p>$$b</p>", "no parameter `b`"), ("5 $$", "a dollar is written `$$$$`"), ("$$5", "a dollar is written `$$$$`"), ("<p a=b=\"$$a>", "double quotes"), ("<p class=x$$a>", "double quotes"), ("<style/>$$a", "style sheet"), ("<p>x</p>\n<p>y</p>\n<b class=$$a>", "in line 3: `<b class=$$a>`")
     ] {
         let said = why_not(text, ["a"])
         assert said.contains(why) && (why != "" || said == "")
     }
+}
+
+test "a page can have it in it" {
+    let (html, _) = provide { std.tasks.PoolTasks, page.Web, Cows.Html() } { page.write("Cows") { p => p.html(Cows.abducts("a cow")) }? }
+    assert html.contains("alt=\"a cow\"")
 }

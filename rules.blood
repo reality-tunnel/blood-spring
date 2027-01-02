@@ -173,36 +173,35 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
     for i in 0..n {
         let tag = l.tag(i)
         if tag == "" { continue }
-        let here = l.said(i)
         let id = l.attr(i, "id")
         if id != "" && l.find(i, id) != .Some(i) { out.push(Fault { rule: "duplicate-id", why: "two elements are called `$id`" }) }
         if tag == "script" { out.push(Fault { rule: "no-script", why: "there is a script on the page" }) }
-        for a in l.tree.nodes()[i].attrs { if a.name.starts_with("on") && a.name.len() > 4 { out.push(Fault { rule: "no-script", why: "$here has the script `${a.name}`" }) } }
-        if kind == .Picture && among(tag, PRESSED) { out.push(Fault { rule: "picture", why: "$here is for somebody who can press it, and nobody can do that in a picture" }) }
+        for a in l.tree.nodes()[i].attrs { if a.name.starts_with("on") && a.name.len() > 4 { out.push(Fault { rule: "no-script", why: "${l.said(i)} has the script `${a.name}`" }) } }
+        if kind == .Picture && among(tag, PRESSED) { out.push(Fault { rule: "picture", why: "${l.said(i)} is for somebody who can press it, and nobody can do that in a picture" }) }
         if l.seen[i] == .None { continue }
-        if l.seen[i] == .Eyes { if l.focused(i) { out.push(Fault { rule: "aria-hidden-focus", why: "$here is hidden from a screen reader, but Tab goes there" }) }; continue }
+        if l.seen[i] == .Eyes { if l.focused(i) { out.push(Fault { rule: "aria-hidden-focus", why: "${l.said(i)} is hidden from a screen reader, but Tab goes there" }) }; continue }
         let role = l.attr(i, "role")
         let nice = role == "presentation" || role == "none"
-        if nice && l.focused(i) { out.push(Fault { rule: "presentation-role-conflict", why: "$here says it's only there to look nice, but Tab goes there" }) }
-        if role == "img" && tag != "img" && tag != "svg" && l.told(i) == "" { out.push(Fault { rule: "role-img-alt", why: "$here doesn't say what is on it" }) }
+        if nice && l.focused(i) { out.push(Fault { rule: "presentation-role-conflict", why: "${l.said(i)} says it's only there to look nice, but Tab goes there" }) }
+        if role == "img" && tag != "img" && tag != "svg" && l.told(i) == "" { out.push(Fault { rule: "role-img-alt", why: "${l.said(i)} doesn't say what is on it" }) }
         if tag == "img" {
-            if !nice && !l.tree.has_attr(i, "alt") && l.told(i) == "" { out.push(Fault { rule: "image-alt", why: "$here doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
+            if !nice && !l.tree.has_attr(i, "alt") && l.told(i) == "" { out.push(Fault { rule: "image-alt", why: "${l.said(i)} doesn't say what is on it. If it's only there to look nice, that is alt=\"\" or role=\"presentation\"" }) }
         }
         if tag == "svg" && role == "img" {
             let title = l.told(i)
             for k in l.tree.children(i) { if l.tag(k) == "title" { title.push(l.tree.text_content(k).trim()) } }
-            if title == "" { out.push(Fault { rule: "svg-img-alt", why: "$here doesn't say what is on it" }) }
+            if title == "" { out.push(Fault { rule: "svg-img-alt", why: "${l.said(i)} doesn't say what is on it" }) }
         }
-        if (tag == "button" || role == "button" && !among(tag, ["input", "img"])) && !labelled[i] && l.name(i) == "" { out.push(Fault { rule: "button-name", why: "$here has no name" }) }
-        if (tag == "a" && l.tree.has_attr(i, "href") || role == "link") && l.name(i) == "" { out.push(Fault { rule: "link-name", why: "$here has no name" }) }
-        if tag == "iframe" && l.told(i) == "" && !nice { out.push(Fault { rule: "frame-title", why: "$here has no title" }) }
-        if among(tag, ["input", "select", "textarea"]) { let rule = l.unnamed(i, labelled[i]); if rule != "" { out.push(Fault { rule, why: "$here has no label" }) } }
-        if (std.num.parse_i64(l.attr(i, "tabindex")) ?? 0) > 0 { out.push(Fault { rule: "tabindex", why: "$here makes Tab jump around" }) }
+        if (tag == "button" || role == "button" && !among(tag, ["input", "img"])) && !labelled[i] && l.name(i) == "" { out.push(Fault { rule: "button-name", why: "${l.said(i)} has no name" }) }
+        if (tag == "a" && l.tree.has_attr(i, "href") || role == "link") && l.name(i) == "" { out.push(Fault { rule: "link-name", why: "${l.said(i)} has no name" }) }
+        if tag == "iframe" && l.told(i) == "" && !nice { out.push(Fault { rule: "frame-title", why: "${l.said(i)} has no title" }) }
+        if among(tag, ["input", "select", "textarea"]) { let rule = l.unnamed(i, labelled[i]); if rule != "" { out.push(Fault { rule, why: "${l.said(i)} has no label" }) } }
+        if (std.num.parse_i64(l.attr(i, "tabindex")) ?? 0) > 0 { out.push(Fault { rule: "tabindex", why: "${l.said(i)} makes Tab jump around" }) }
         if tag == "meta" && l.attr(i, "name") == "viewport" && fixed(l.attr(i, "content")) { out.push(Fault { rule: "meta-viewport", why: "nobody can zoom in" }) }
         if tag.len() == 2 && tag.byte(0) == 'h' && tag.byte(1) >= '1' && tag.byte(1) <= '6' && role == "" {
             let level = (tag.byte(1) - '0').to_u64()
-            if heading > 0 && level > heading + 1 { out.push(Fault { rule: "heading-order", why: "$here comes after an h$heading, and what is in between is missing" }) }
-            if l.name(i) == "" { out.push(Fault { rule: "empty-heading", why: "$here is empty" }) }
+            if heading > 0 && level > heading + 1 { out.push(Fault { rule: "heading-order", why: "${l.said(i)} comes after an h$heading, and what is in between is missing" }) }
+            if l.name(i) == "" { out.push(Fault { rule: "empty-heading", why: "${l.said(i)} is empty" }) }
             heading = level
         }
         if kind == .Whole && tag == "html" && l.attr(i, "lang") == "" { out.push(Fault { rule: "html-has-lang", why: "the page doesn't say which language it is in" }) }

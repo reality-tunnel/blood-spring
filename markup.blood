@@ -1,7 +1,7 @@
 /// HTML that the compiler reads. It stands above its function, and what stands in it with a `$` is filled in:
 ///
 ///     @derive(markup.Html)
-///     pub service Parts {
+///     pub shareable service Parts {
 ///         /// <figure>
 ///         ///   <img src="cow.png" alt="$what">
 ///         ///   <figcaption>$what is gone</figcaption>
@@ -15,7 +15,10 @@
 ///
 /// HTML that breaks a rule in rules.blood, or has a name in it that isn't there, doesn't compile. What is filled in can't
 /// become a tag. `markup.Picture` is for a picture, makes `Parts.Picture()`, and also refuses what somebody would press.
-/// A dollar is `$$`.
+/// A dollar is `$$`. The service has to be `shareable`, as a page is drawn by several hands.
+///
+/// The compiler has room for about 100 KB of HTML in one service, and half of that in one for pictures. If it says "VM byte
+/// cap spent", make two of it.
 namespace markup
 
 @deriver(derive_html, outputs: ["layer {T}.Html"], uses: [markup.then, markup.safe])
@@ -28,10 +31,21 @@ pub trait Picture {}
 pub fn then(before: str, after: str) -> str { "$before$after" }
 pub fn safe(text: str) -> str { html.escape_attr(text) }
 
-/// A piece of fixed text, or the number of a parameter.
-enum Piece { Fixed(str), Filled(u64) }
+/// A piece of fixed text, or the number of a parameter and where it stands.
+enum Piece { Fixed(str), Filled(u64, u64) }
 
 fn in_name(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= '0' && c <= '9') }
+
+/// Something is wrong at this place, which is hard to find in a long piece without its line.
+fn refused(text: str, at: u64, why: str) -> std.meta.Refused {
+    let (line, from) = (1u64, 0u64)
+    for i in 0..at { if text.byte(i) == '\n' { line += 1; from = i + 1 } }
+    let to = at
+    while to < text.len() && text.byte(to) != '\n' { to += 1 }
+    let start = if at - from > 40 { text.floor_char_boundary(at - 40) } else { from }
+    let end = if to - at > 40 { text.floor_char_boundary(at + 40) } else { to }
+    std.meta.Refused { field: "", reason: "$why. That is in line $line: `${text[start..end].trim()}`" }
+}
 
 /// `<p>$what</p>` in pieces.
 fn pieces(text: str, names: [str]) -> Vec<Piece> fails { std.meta.Refused } {
@@ -40,95 +54,105 @@ fn pieces(text: str, names: [str]) -> Vec<Piece> fails { std.meta.Refused } {
     let at: u64 = 0
     while at < text.len() {
         if text.byte(at) != '$' { at += 1; continue }
-        out.push(.Fixed(text[from..at].clone()))
+        if at > from { out.push(.Fixed(text[from..at].clone())) }
         if at + 1 < text.len() && text.byte(at + 1) == '$' { from = at + 1; at += 2; continue }
         let to = at + 1
         while to < text.len() && in_name(text.byte(to)) { to += 1 }
         let name = text[at + 1..to].clone()
+        // A price isn't a name.
+        if name == "" || name.byte(0) <= '9' { fail refused(text, at, "a dollar is written `$$$$`") }
         let found = names.len()
         for i in 0..names.len() { if names[i] == name { found = i } }
-        if found == names.len() { fail std.meta.Refused { field: "", reason: if name == "" { "a dollar is `$$`" } else { "there is no parameter `$name` to fill in" } } }
-        out.push(.Filled(found))
+        if found == names.len() { fail refused(text, at, "there is no parameter `$name` to fill in") }
+        out.push(.Filled(found, at))
         at = to
         from = to
     }
-    out.push(.Fixed(text[from..text.len()].clone()))
+    if from < text.len() { out.push(.Fixed(text[from..text.len()].clone())) }
     out
 }
 
-/// Where in a piece of HTML somebody is who reads it from the start.
+/// Where in a piece of HTML somebody is who reads it from the start. `Bare` is a value without quotes.
 @derive(Copy, Eq)
-enum At { Text, Tag, Double, Single, Comment, Style }
+enum At { Text, Tag, Bare, Double, Single, Comment, Style }
+
+fn ends_word(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '>' || c == '<' || c == '"' || c == '/' }
+fn blank(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '\r' }
 
 /// The first word behind the `<` at `from`: `p`, or `/p`.
 fn tag_at(text: str, from: u64) -> str {
-    let to = from + 1
-    while to < text.len() && !among_signs(text.byte(to)) { to += 1 }
-    text[from + 1..to].clone()
+    let to = std.num.min(from + 2, text.len())
+    if to > from + 1 && ends_word(text.byte(to - 1)) && text.byte(to - 1) != '/' { return "" }
+    while to < text.len() && !ends_word(text.byte(to)) { to += 1 }
+    std.text.ascii_lower_str(text[from + 1..to].clone())
 }
 
-fn among_signs(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '>' || c == '<' || c == '"' }
-
-/// The attribute whose value begins at `opened`, with its quote before that.
+/// The attribute whose value has its quote just before `opened`.
 fn attribute(text: str, opened: u64) -> str {
-    let words = text[0..opened - 1].trim_end()
-    let parts = words[0..words.len() - 1].trim_end().split_whitespace()
-    if parts.len() == 0 { "" } else { parts[parts.len() - 1].clone() }
+    let to = opened - 1
+    while to > 0 && (blank(text.byte(to - 1)) || text.byte(to - 1) == '=') { to -= 1 }
+    let from = to
+    while from > 0 && !ends_word(text.byte(from - 1)) { from -= 1 }
+    std.text.ascii_lower_str(text[from..to].clone())
 }
 
 const ADDRESSES: [str; 4] = ["href", "xlink:href", "action", "formaction"]
 
 /// Something can be filled in between tags and in double quotes, and nowhere else, or it could become a tag of its own. In
 /// some places even quotes don't keep it in: a style sheet, a page in an attribute, and the start of an address, which could
-/// make it a script.
-fn places(all: [Piece], names: [str]) fails { std.meta.Refused } {
+/// make it a script. This goes through the text once and copies nothing, as the compiler has little room.
+fn places(text: str, all: [Piece], names: [str]) fails { std.meta.Refused } {
     let at = At.Text
+    // Where the last tag began and the last value, and what came last that wasn't blank.
     let (began, opened) = (0u64, 0u64)
-    let text = ""
-    for p in all { match p {
-        .Fixed(x) => {
-            let from = text.len()
-            text.push(std.text.ascii_lower_str(x))
-            for i in from..text.len() {
-                let c = text.byte(i)
-                match at {
-                    .Text => if c == '<' && i + 1 < text.len() && (text.byte(i + 1) == '/' || text.byte(i + 1) == '!' || (text.byte(i + 1) >= 'a' && text.byte(i + 1) <= 'z')) {
-                        began = i
-                        at = if text[i..text.len()].starts_with("<!--") { .Comment } else { .Tag }
-                    } else if c == '<' && i + 1 == text.len() { began = i; at = .Tag }
-                    .Tag => {
-                        // A quote is only one behind an `=`.
-                        if (c == '"' || c == '\'') && text[0..i].trim_end().ends_with("=") { at = if c == '"' { .Double } else { .Single }; opened = i + 1 }
-                        else if c == '>' { at = if tag_at(text, began) == "style" { .Style } else { .Text } }
-                    }
-                    .Double => if c == '"' { at = .Tag }
-                    .Single => if c == '\'' { at = .Tag }
-                    .Comment => if c == '>' && i >= began + 6 && text[0..i].ends_with("--") { at = .Text }
-                    .Style => if c == '<' && text[i..text.len()].starts_with("</style") { began = i; at = .Tag }
-                }
+    let last: u8 = ' '
+    let i: u64 = 0
+    for p in all {
+        let (k, to) = match p { .Fixed(_) => continue, .Filled(k, to) => (k, to) }
+        while i < to { step(text, i, mut at, mut began, mut opened, mut last); i += 1 }
+        let name = names[k].clone()
+        match at {
+            .Text => ()
+            .Tag => fail refused(text, to, "`$name` has to be in double quotes, or it could end the tag")
+            .Bare => fail refused(text, to, "`$name` has to be in double quotes, or it could end the tag")
+            .Single => fail refused(text, to, "`$name` has to be in double quotes, and these are single ones")
+            .Comment => fail refused(text, to, "`$name` is in a comment, where nobody sees it")
+            .Style => fail refused(text, to, "`$name` can't be filled into a style sheet")
+            .Double => {
+                let (a, tag) = (attribute(text, opened), tag_at(text, began))
+                if a == "srcdoc" { fail refused(text, to, "`$name` can't be filled into a page in an attribute") }
+                let goes = (a == "data" && tag == "object") || (a == "src" && (tag == "iframe" || tag == "embed"))
+                for x in ADDRESSES { if a == x { goes = true } }
+                let begun = false
+                for j in opened..to { let c = text.byte(j); if c == '/' || c == '#' || c == '?' || c == ':' { begun = true } }
+                if goes && !begun { fail refused(text, to, "`$name` can't begin an address, as that could be a script. Write how it begins, like `https://` or `#`") }
             }
         }
-        .Filled(k) => {
-            let name = names[k].clone()
-            match at {
-                .Text => ()
-                .Tag => fail std.meta.Refused { field: "", reason: "`$name` has to be in double quotes, or it could end the tag" }
-                .Single => fail std.meta.Refused { field: "", reason: "`$name` has to be in double quotes, and these are single ones" }
-                .Comment => fail std.meta.Refused { field: "", reason: "`$name` is in a comment, where nobody sees it" }
-                .Style => fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a style sheet" }
-                .Double => {
-                    let a = attribute(text, opened)
-                    let start = text[opened..text.len()].clone()
-                    let tag = tag_at(text, began)
-                    if a == "srcdoc" { fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a page in an attribute" } }
-                    let goes = (a == "data" && tag == "object") || (a == "src" && (tag == "iframe" || tag == "embed"))
-                    for x in ADDRESSES { if a == x { goes = true } }
-                    if goes && !start.contains("/") && !start.contains("#") && !start.contains("?") && !start.contains(":") { fail std.meta.Refused { field: "", reason: "`$name` can't begin an address, as that could be a script. Write how it begins, like `https://` or `#`" } }
-                }
-            }
-            text.push("x")
+        // The name itself is some word.
+        last = 'x'
+        i = to + 1 + names[k].len()
+    }
+}
+
+/// One byte further.
+fn step(text: str, i: u64, mut at: At, mut began: u64, mut opened: u64, mut last: u8) {
+    let c = text.byte(i)
+    let next: u8 = if i + 1 < text.len() { text.byte(i + 1) } else { ' ' }
+    match at {
+        .Text => if c == '<' && (next == '/' || next == '!' || next == '$' || (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z')) {
+            began = i
+            at = if i + 4 <= text.len() && text[i..text.len()].starts_with("<!--") { .Comment } else { .Tag }
         }
-    } }
+        .Tag => if c == '>' { at = if tag_at(text, began) == "style" { .Style } else { .Text } }
+            // A quote is only one behind an `=`.
+            else if last == '=' && !blank(c) { at = if c == '"' { .Double } else if c == '\'' { .Single } else { .Bare }; opened = i + 1 }
+        .Bare => if c == '>' { at = if tag_at(text, began) == "style" { .Style } else { .Text } } else if blank(c) { at = .Tag }
+        .Double => if c == '"' { at = .Tag }
+        .Single => if c == '\'' { at = .Tag }
+        .Comment => if c == '>' && i >= began + 6 && text.byte(i - 1) == '-' && text.byte(i - 2) == '-' { at = .Text }
+        .Style => if c == '<' && next == '/' && tag_at(text, i) == "/style" { began = i; at = .Tag }
+    }
+    if !blank(c) { last = c }
 }
 
 /// A word that is nowhere in the HTML, to stand for what will be filled in.
@@ -143,24 +167,35 @@ fn written(s: std.meta.Schema, mut b: std.meta.Builder, op: std.meta.OpSig, kind
     let here = op.sig.name.clone()
     let names: Vec<str> = [p.name.clone() for p in op.sig.params]
     for p in op.sig.params { if !std.meta.is_str(s, p.ty) { fail std.meta.Refused { field: here, reason: "`${p.name}` has to be a `str`" } } }
-    if op.doc.trim() == "" { fail std.meta.Refused { field: here, reason: "there is no HTML above it" } }
-    let all = pieces(op.doc.trim(), names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
-    places(all, names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
+    if !std.meta.is_str(s, op.sig.return_type) { fail std.meta.Refused { field: here, reason: "it has to give a `str`, as that is what HTML is" } }
+    let text = op.doc.trim().clone()
+    if text == "" { fail std.meta.Refused { field: here, reason: "there is no HTML above it" } }
+    let all = pieces(text, names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
+    places(text, all, names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
     // For the rules, whatever is filled in is some word.
-    let (sample, some) = ("", stand_in(op.doc))
-    for p in all { match p { .Fixed(x) => sample.push(x), .Filled(k) => sample.push("$some$k") } }
-    for f in rules.faults(sample, kind) { fail std.meta.Refused { field: here, reason: "${f.rule}: ${f.why}" } }
+    let (sample, some) = ("", stand_in(text))
+    for p in all { match p { .Fixed(x) => sample.push(x), .Filled(k, _) => sample.push("$some$k") } }
+    let wrong = ""
+    for f in rules.faults(sample, kind) { wrong.push("${if wrong == "" { "" } else { "; " }}${f.rule}: ${f.why}") }
+    if wrong != "" { fail std.meta.Refused { field: here, reason: wrong } }
     let then = std.meta.declared_use(s, "markup.then")?
     let safe = std.meta.declared_use(s, "markup.safe")?
-    let body = std.meta.str_lit(mut b, "")
+    let parts: Vec<std.meta.Expr> = []
     for p in all {
-        let next = match p {
+        parts.push(match p {
             .Fixed(x) => std.meta.str_lit(mut b, x)
-            .Filled(k) => { let value = std.meta.param(mut b, k.to_u32()); std.meta.fn_call(mut b, safe, [std.meta.read_arg(value)]) }
-        }
-        body = std.meta.fn_call(mut b, then, [std.meta.read_arg(body), std.meta.read_arg(next)])
+            .Filled(k, _) => { let value = std.meta.param(mut b, k.to_u32()); std.meta.fn_call(mut b, safe, [std.meta.read_arg(value)]) }
+        })
     }
-    std.meta.ImplFn { name: op.sig.name.clone(), overflow: .Default, body }
+    // Two and two, and not one after another, or the start would be copied for each piece.
+    while parts.len() > 1 {
+        let pairs: Vec<std.meta.Expr> = []
+        for i in 0..(parts.len() + 1) / 2 {
+            pairs.push(if 2 * i + 1 < parts.len() { std.meta.fn_call(mut b, then, [std.meta.read_arg(parts[2 * i]), std.meta.read_arg(parts[2 * i + 1])]) } else { parts[2 * i] })
+        }
+        parts = pairs
+    }
+    std.meta.ImplFn { name: op.sig.name.clone(), overflow: .Default, body: parts[0] }
 }
 
 fn layer_of(s: std.meta.Schema, output: str, kind: rules.Kind) -> std.meta.DerivePlan {
