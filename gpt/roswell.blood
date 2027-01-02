@@ -17,7 +17,7 @@ fn things() -> Vec<Thing> {
         Thing { sign: "robot", name: "robot", first: "the robot ", seeds: [[12, 73, 41, 8], [76, 136, 59, 47], [31, 185, 99, 47], [7, 47, 15, 31], [1, 28, 5, 16]] },
         Thing { sign: "cactus", name: "cactus", first: "a cactus ", seeds: [[6, 8, 66, 36], [273, 257, 78, 178], [8, 13, 47, 48], [14, 27, 181, 59], [193, 133, 167, 99]] },
         Thing { sign: "truck", name: "truck", first: "the truck ", seeds: [[30, 16, 3, 12], [30, 34, 114, 25], [1, 120, 84, 140], [150, 123, 203, 51], [3, 64, 71, 36]] },
-        Thing { sign: "document", name: "spec", first: "the spec ", seeds: [[45, 8, 34, 26], [8, 5, 79, 16], [161, 191, 18, 163], [91, 218, 5, 242], [196, 77, 145, 156]] },
+        Thing { sign: "document", name: "WCAG 3.1", first: "the spec ", seeds: [[45, 8, 34, 26], [8, 5, 79, 16], [161, 191, 18, 163], [91, 218, 5, 242], [196, 77, 145, 156]] },
         Thing { sign: "blood", name: "blood", first: "blood ", seeds: [[23, 11, 13, 34], [37, 17, 31, 29], [47, 140, 1, 2], [27, 121, 67, 102], [148, 234, 117, 42]] },
     ]
 }
