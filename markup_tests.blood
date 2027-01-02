@@ -3,7 +3,7 @@ namespace markup
 @derive(markup.Html, markup.Picture)
 pub service Cows {
     /// <figure>
-    ///   <img src="cow.png" alt="$what">
+    ///   <img src="cow.png" alt="$what"/>
     ///   <figcaption>$what is gone, for $$5</figcaption>
     /// </figure>
     fn abducts(what: str) -> str;
