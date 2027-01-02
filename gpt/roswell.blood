@@ -156,9 +156,9 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
     let the = [m.letters.find("t")?, m.letters.find("h")?, m.letters.find("e")?, gap]
     let replies = written(m, list)
     let hull = plates((m.p.len() + dream.WIDE - 1) / dream.WIDE)
-    page.write("web-gpt") { p =>
+    page.write("<web-gpt>🐄</web-gpt>") { p =>
         p.icon(ICON, "icon.png")
-        p.share("A GPT as a web component, without any script. It has read the specification and the saucer files of the Air Force. Put a cow between its tags.", "${dream.SITE}roswell.html", "${dream.SITE}share-roswell.jpg")
+        p.share("A CSS GPT web component, no JS. Trained on the web components spec and the Air Force's Roswell report. Whatever you put between its tags gets abducted.", "${dream.SITE}roswell.html", "${dream.SITE}share-roswell.jpg")
         p.excuses("button-name", "the style sheet names it, with the word that it would finish")
         p.css(PAGE)
         p.tag("main") { p =>
