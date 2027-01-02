@@ -1,0 +1,112 @@
+/// Remembers what somebody pressed, with a name that nothing else on the page can have.
+///
+///     let light = p.remember("light", 2, start: .Screen)
+///     p.presses(light, 1, "label.sun", "Day")
+///     p.when(light, 1, ".sky{background:skyblue}")
+///     p.css(".sun{opacity:${light.now()}}")
+///
+/// A press does one thing or nothing. Two that are told apart, like `:active` for one thing and the click for another,
+/// come apart as soon as a browser loses the click: then two songs play at once. So what is remembered is always what
+/// the click itself left behind: a radio button that is checked, or a form that was sent.
+namespace page
+
+/// What is remembered: a whole number from 0 on.
+pub struct Memory { priv name: str, priv many: u64, priv turns: u64 }
+
+/// What it is before anybody has pressed anything: a number, or 0 on a dark screen and 1 on a light one.
+@derive(Copy)
+pub enum Start { Number(u64), Screen }
+
+/// As CSS, for calculations. It changes at once; an element glides if it has a registered number of its own that follows.
+pub fn Memory.now(m: Memory) -> str { "var(--${m.name})" }
+
+/// A name that starts with `word` and that no other call gets, whatever the words are.
+fn Page.own(mut p: Page, word: str) -> str {
+    p.plays += 1
+    let clean = ""
+    for i in 0..word.len() { let c = word.byte(i); if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { clean.push(word[i..i + 1]) } }
+    "my${p.plays}-$clean"
+}
+
+fn Page.starts(mut p: Page, name: str, many: u64, start: Start) {
+    p.css("@property --$name{syntax:\"<integer>\";inherits:true;initial-value:0}")
+    match start {
+        .Number(n) => { if n >= many { p.wrong = "$name: it can't start with $n, it only goes up to ${many - 1}" } else { p.css(":root{--$name-first:$n}") } }
+        .Screen => { if many != 2 { p.wrong = "$name: a screen is dark or light, so there have to be 2" } else { p.css(":root{--$name-first:0}@media (prefers-color-scheme:light){:root{--$name-first:1}}") } }
+    }
+}
+
+/// Remembers one of `many`. Say with `p.presses` what chooses which.
+pub fn Page.remember(mut p: Page, word: str, many: u64, start: Start = .Number(0)) -> Memory {
+    let name = p.own(word)
+    if many < 2 || many > 200 { p.wrong = "`$word` has to be one of 2 to 200"; return Memory { name, many, turns: 0 } }
+    p.starts(name, many, start)
+    p.css(":root{--$name:var(--$name-first)}.$name{position:fixed;left:-99px;opacity:0}")
+    for v in 0..many {
+        p.css(":root:has(#$name-$v:checked){--$name:$v}:root:has(#$name-$v:focus-visible) [for=$name-$v]{outline:3px solid;outline-offset:3px}")
+        p.body.push("<input type=radio name=$name id=$name-$v class=$name aria-label=\"${escaped(word)} ${v + 1}\">")
+    }
+    Memory { name, many, turns: 0 }
+}
+
+/// Something to press that chooses `value`. `selector` is a label, like `label.sun`.
+pub fn Page.presses(mut p: Page, m: Memory, value: u64, selector: str, says: str) {
+    if m.turns > 0 { p.wrong = "`$selector`: what swaps pages has its own button"; return }
+    if value >= m.many { p.wrong = "`$selector` chooses $value, but it only goes up to ${m.many - 1}"; return }
+    let (tag, open) = start("$selector[for=${m.name}-$value]", "")
+    if tag != "label" { p.wrong = "`$selector` has to be a label"; return }
+    p.body.push("$open${escaped(says)}</$tag>")
+}
+
+/// Rules that count as long as it is `value`. They reach everything but `:root` itself.
+pub fn Page.when(mut p: Page, m: Memory, value: u64, rules: str) {
+    if value >= m.many { p.wrong = "nothing is ever $value here, it only goes up to ${m.many - 1}"; return }
+    p.css("@container style(--${m.name}:$value){$rules}")
+}
+
+/// Pages that take turns in a frame that covers the window, clear where they paint nothing. `empty` is a page with
+/// nothing in it. The switch may be pressed `turns` times, then the page starts anew.
+pub struct Turns { pub pages: [str], pub empty: str, pub turns: u64 = 30, pub start: Start = .Number(0) }
+
+/// Swaps pages with each press and remembers which one is there. What the page before played ends, and the next may
+/// play at once, in Safari too: there only a frame that is loaded after a click may do that. So each press sends a
+/// form, which empties the frame there is, and that it was sent brings the next. `button` is what is in the button
+/// that leads to the page with this number.
+pub fn Page.swaps(mut p: Page, word: str, t: Turns, button: u64 -> str) -> Memory {
+    let name = p.own(word)
+    let many = t.pages.len()
+    let m = Memory { name: name.clone(), many, turns: t.turns }
+    if many < 2 || t.turns < 2 || t.turns > 200 { p.wrong = "`$word` needs 2 pages or more, and 2 to 200 turns"; return m }
+    p.starts(name, many, t.start)
+    let firsts: Vec<(str, u64)> = match t.start { .Number(n) => [("", n)], .Screen => [("dark", 0), ("light", 1)] }
+    p.css("@property --$name-turn{syntax:\"<integer>\";inherits:true;initial-value:0}:root{--$name:mod(var(--$name-turn) + var(--$name-first),$many)}")
+    p.css(".$name iframe{display:none;position:fixed;inset:0;width:100%;height:100%;border:0}.$name input{position:fixed;left:-99px;opacity:0}.$name button{display:none}.$name .is0{display:grid}")
+    if firsts.len() == 2 {
+        p.css(".$name-light{display:none}@media (prefers-color-scheme:light){.$name-light{display:block}.$name-dark{display:none}}")
+        // Once the switch has been pressed, a screen that changes by itself changes nothing here.
+        for (is, other, first) in [("dark", "light", 0u64), ("light", "dark", 1)] { p.css(":root:has(.$name-$is .sent0:user-valid){--$name-first:$first;.$name-$is{display:block}.$name-$other{display:none}}") }
+    }
+    for (screen, first) in firsts {
+        p.body.push("<div class=\"$name $name-$screen\">")
+        for k in 0..t.turns {
+            let next = (k + 1 + first) % many
+            p.body.push("<iframe class=is$k name=$name-$screen$k title=\"${escaped(word)}\" allow=autoplay loading=lazy src=\"${escaped(t.pages[(k + first) % many])}\"></iframe>")
+            p.body.push(if k + 1 < t.turns { "<form target=$name-$screen$k action=\"${escaped(t.empty)}\"><input type=checkbox checked required class=sent$k tabindex=-1 aria-hidden=true>" } else { "<form>" })
+            p.body.push("<button class=\"is$k to$next\">${button(next)}</button></form>")
+        }
+        p.body.push("</div>")
+    }
+    // The frame before is not taken away but can't be seen. Whoever has clicked in it still has the focus there.
+    for k in 0..t.turns - 1 { p.css(":root:has(.$name .sent$k:user-valid){--$name-turn:${k + 1};.$name button.is$k{display:none}.$name .is${k + 1}{display:grid}.$name iframe.is$k{opacity:0;pointer-events:none}}") }
+    m
+}
+
+/// The switch of pages that are swapped, for the style sheet. `.to1` is what leads to page 1.
+pub fn Memory.switch(m: Memory) -> str { ".${m.name} button" }
+
+/// Takes a name that was chosen for good, like that of a texture. The second who wants it is refused.
+fn Page.takes(mut p: Page, name: str) -> bool {
+    if p.cells.contains(name) { p.wrong = "there is another `$name` on this page, and they would change each other"; return false }
+    p.cells.push(name.clone())
+    true
+}

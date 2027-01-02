@@ -1,0 +1,15 @@
+/// Shows the pages in a folder on this machine, and presses buttons on them in a real browser. A package of its own, so
+/// that blood-spring needs no web server.
+Package {
+    name: "serve"
+    version: "0.1.0"
+    entry: "serve.main"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}

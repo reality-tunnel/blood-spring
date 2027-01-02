@@ -1,0 +1,126 @@
+/// What has to be true of our pages in every browser.
+namespace press
+
+/// All of them. A new one needs its name here and a line in `one`.
+const CHECKS: [str; 5] = ["radio", "hang", "cards", "pong", "finish"]
+
+fn one(check: str, site: str, slow: u64) needs { Browser, std.sys.Clock } fails { Wrong } {
+    Browser.slows(slow)?
+    match check { "radio" => radio(site)?, "hang" => hang(site)?, "cards" => cards(site)?, "pong" => pong(site)?, "finish" => finish(site)?, _ => fail Wrong { why: "`$check` is on the list, but `one` has no line for it" } }
+}
+
+fn known(check: str) -> bool { for c in CHECKS { if c == check { return true } }; false }
+
+/// The radio: play first, and then the switch. There is always one song, and it's the one that goes with the light.
+fn radio(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
+    Browser.opens("$site/radio.html")?
+    let frame = "[...document.querySelectorAll('iframe')].find(f=>f.offsetWidth&&getComputedStyle(f).opacity==1)"
+    let ready = "(()=>{const f=$frame,a=f&&f.contentDocument&&f.contentDocument.querySelector('audio');return a&&a.readyState>2?'ready':'not ready'})()"
+    let playing = "[...document.querySelectorAll('iframe')].map(f=>{const d=f.contentDocument,a=d&&d.querySelector('audio');return a&&!a.paused?d.title:''}).filter(x=>x).join(' and ')||'silence'"
+    let light = "getComputedStyle(document.documentElement).getPropertyValue('--my1-light').trim()"
+    until("the first song", ready, "ready")?
+    same("before anybody has pressed anything", Browser.ask(playing)?, "silence")?
+    // Night or day, as the screen is.
+    let now = Browser.ask(light)?
+    let songs = ["Largo", "Tiger Rag"]
+    let day = now == "1"
+    presses(".key", "iframe[name=\"${Browser.ask("$frame.name")?}\"]")?
+    until("play", playing, songs[if day { 1 } else { 0 }])?
+    for turn in 1u64..4 {
+        presses("form[target=\"${Browser.ask("$frame.name")?}\"] button")?
+        day = !day
+        until("switch $turn", playing, songs[if day { 1 } else { 0 }])?
+        same("the light after switch $turn", Browser.ask(light)?, if day { "1" } else { "0" })?
+    }
+    presses(".key", "iframe[name=\"${Browser.ask("$frame.name")?}\"]")?
+    until("pause", playing, "silence")?
+}
+
+/// Pong: each round follows from the one before, and the keys move the bat.
+fn pong(site: str) needs { Browser } fails { Wrong } {
+    Browser.opens("$site/pong.html")?
+    presses(".start")?
+    let cells = "(()=>{const s=getComputedStyle(document.querySelector('.ball'));return ['x','y','vx','vy','us','them'].map(n=>+s.getPropertyValue('--'+n+'-new')).concat(+s.getPropertyValue('--me')).join(' ')})()"
+    let was: Vec<f64> = []
+    let (rounds, hits) = (0u64, 0u64)
+    let bat = 0.0f64
+    for k in 0u64..150 {
+        // A round has two halves, and each needs to be drawn.
+        passes(50)?
+        let now = numbers(Browser.ask(cells)?)
+        // Within a round the numbers only tremble.
+        if was.is_empty() || (now[0] - was[0]).abs() < 0.5 { was = now.clone(); continue }
+        let (ax, ay) = (was[0] + was[2], was[1] + was[3])
+        let out = ax < -10.0 || ax > 730.0
+        let turned = now[2] * was[2] < 0.0 && !out
+        let (x, y) = if out { (360.0f64, 210.0f64) } else if turned { (if was[2] < 0.0 { 42.0f64 } else { 678.0f64 }, std.f64.max(8.0, std.f64.min(412.0, ay))) } else { (ax, std.f64.max(8.0, std.f64.min(412.0, ay))) }
+        if (now[0] - x).abs() > 0.2 || (now[1] - y).abs() > 0.2 { fail Wrong { why: "round $rounds: from ${was[0]}, ${was[1]} the ball should come to $x, $y, and is at ${now[0]}, ${now[1]}" } }
+        if now[4] != was[4] + (if ax > 730.0 { 1.0 } else { 0.0 }) || now[5] != was[5] + (if ax < -10.0 { 1.0 } else { 0.0 }) { fail Wrong { why: "round $rounds: the score went from ${was[4]}:${was[5]} to ${now[4]}:${now[5]}" } }
+        if turned { hits += 1 }
+        rounds += 1
+        // The first press leaves the middle, which is half a step, and the next is a whole one.
+        if rounds == 10 { Browser.key("ArrowDown")? }
+        if rounds == 14 { bat = now[6]; Browser.key("ArrowDown")? }
+        if rounds == 18 && (now[6] - bat - 20.0).abs() > 0.5 { fail Wrong { why: "the key should move the bat by 20, and it went from $bat to ${now[6]}" } }
+        was = now.clone()
+    }
+    if rounds < 50 || hits == 0 { fail Wrong { why: "only $rounds rounds and $hits hits" } }
+}
+
+/// CSS that writes CSS: what is typed stays, and the style sheet goes on from there, the same each time.
+fn finish(site: str) needs { Browser } fails { Wrong } {
+    let line = "(()=>{const names={};for(const l of document.querySelectorAll('.keys label')){const i=l.querySelector('[value]');if(i)names[i.value]=l.textContent}return [...document.querySelectorAll('.line b')].map(b=>names[+getComputedStyle(b).getPropertyValue('--sign')]??'').join('')})()"
+    let first = ""
+    for time in 0u64..2 {
+        Browser.opens("$site/finish.html")?
+        for c in ["t", "r", "a"] { presses_it("[...d.querySelectorAll('.keys label')].find(l=>l.textContent==${quoted(c)}&&l.offsetParent)")?; rests()? }
+        let said = Browser.ask(line)?
+        if !said.starts_with("tra") || said.len() < 8 { fail Wrong { why: "after `tra` it says `$said`" } }
+        if time == 0 { first = said } else { same("the same letters again", said, first)? }
+    }
+}
+
+fn numbers(text: str) -> Vec<f64> { [std.num.parse_f64(w) ?? 1.0e9 for w in text.split(" ")] }
+
+fn whole(script: str) -> f64 needs { Browser } fails { Wrong } { std.num.parse_f64(Browser.ask(script)?) catch { _ => fail Wrong { why: "`$script` isn't a number" } } }
+
+/// The cards: they fan out, and can be turned around on the way without a jump.
+fn cards(site: str) needs { Browser } fails { Wrong } {
+    Browser.opens("$site/cards.html")?
+    let last = "document.querySelector('.c6').getBoundingClientRect().right"
+    let switch = "[...d.querySelectorAll('label.switch')].find(l=>l.offsetParent&&getComputedStyle(l).visibility=='visible')"
+    let stacked = whole(last)?
+    presses_it(switch)?
+    passes(120)?
+    let a = whole(last)?
+    passes(120)?
+    let b = whole(last)?
+    // The stack turns over first, so it may go either way, but not stand still.
+    if (a - stacked).abs() < 1.0 || (b - a).abs() < 1.0 { fail Wrong { why: "the last card should be on its way, but it is at $stacked, $a and $b" } }
+    // Back again, before it has arrived.
+    presses_it(switch)?
+    let turned = whole(last)?
+    if (turned - b).abs() > 2.0 { fail Wrong { why: "turned around on the way, the last card jumps from $b to $turned" } }
+    rests()?
+    let back = whole(last)?
+    if (back - stacked).abs() > 1.0 { fail Wrong { why: "stacked up again, the last card is at $back and not at $stacked" } }
+}
+
+/// The room where things can be thrown: the ball goes with the hand, and falls once it's let go.
+fn hang(site: str) needs { Browser } fails { Wrong } {
+    Browser.opens("$site/hang.html")?
+    let _ = Browser.ask("document.querySelector('.room').scrollIntoView({block:'center'})")?
+    for _ in 0u64..80 { passes(50)?; let _ = Browser.ask("1")? }
+    let high = "(()=>{const r=document.querySelector('.ball-thing').getBoundingClientRect();return r.y+r.height/2})()"
+    let floor = whole(high)?
+    let at = numbers(Browser.ask("(()=>{const r=document.querySelector('.ball-thing').getBoundingClientRect();return Math.round(r.x+r.width/2)+' '+Math.round(r.y+r.height/2)})()")?)
+    let (x, y) = (at[0].to_u64(), at[1].to_u64())
+    Browser.drags([(x, y - 50 * k) for k in 0u64..6])?
+    for _ in 0u64..8 { passes(50)?; let _ = Browser.ask("1")? }
+    let held = whole(high)?
+    if (floor - held - 250.0).abs() > 15.0 { fail Wrong { why: "the hand went up by 250, and the ball by ${floor - held}" } }
+    Browser.mouse(.Ups, x, y - 250)?
+    for _ in 0u64..8 { passes(50)?; let _ = Browser.ask("1")? }
+    let falls = whole(high)?
+    if falls < held + 20.0 { fail Wrong { why: "let go at $held, the ball should fall, and is at $falls" } }
+}

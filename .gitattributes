@@ -1,3 +1,2 @@
-# What GitHub counts as the languages here. It doesn't know Blood yet. The scripts only press buttons in real browsers.
-browser/*.mjs linguist-vendored
+# What GitHub counts as the languages here. It doesn't know Blood yet.
 demo/*.html -linguist-documentation

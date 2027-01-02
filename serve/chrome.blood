@@ -1,0 +1,140 @@
+/// Chrome, without a window, over the line that its own tools use.
+namespace press
+
+/// A line to Chrome, and the page it is about.
+struct Tab { line: http.WsConn, next: u64, session: str, page: str, slow: u64, down: bool, wide: u64, high: u64 }
+
+/// Tells Chrome something and hears what it says to that.
+fn Tab.say(mut t: Tab, what: str, more: str) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    t.next += 1
+    let id = t.next
+    let deadline = std.sys.Clock.now() + PATIENCE
+    let session = if t.session == "" { "" } else { "\"sessionId\":${quoted(t.session)}," }
+    t.line.send_text("{\"id\":$id,$session\"method\":${quoted(what)},\"params\":{$more}}", deadline) catch { _ => fail Wrong { why: "Chrome doesn't listen to $what" } }
+    while true {
+        let event = t.line.next_event(deadline) catch { _ => fail Wrong { why: "Chrome says nothing to $what" } }
+        if event is .Some(.Message(.Text(text))) {
+            let said = std.json.decode<std.json.Value>(text) catch { _ => fail Wrong { why: "Chrome says something strange to $what" } }
+            if said.get_view("id") is .Some(n) { if n.as_u64() == .Some(id) {
+                if said.get_view("error") is .Some(e) { fail Wrong { why: "$what: ${e.encode()}" } }
+                return said.get("result") catch { _ => fail Wrong { why: "no answer to $what" } }
+            } }
+        } else if event is .None { fail Wrong { why: "Chrome takes too long for $what" } } else if event is .Some(.Closed(_)) { fail Wrong { why: "Chrome is gone" } }
+    }
+    fail Wrong { why: "" }
+}
+
+fn Tab.ask(mut t: Tab, script: str) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    let said = t.say("Runtime.evaluate", "\"expression\":${quoted("(async()=>String(await($script)))()")},\"awaitPromise\":true,\"returnByValue\":true")?
+    if said.get_view("exceptionDetails") is .Some(e) { fail Wrong { why: "${e.encode()} in $script" } }
+    if said.get_view("result") is .Some(r) { if r.get_view("value") is .Some(v) { if v.as_str() is .Some(s) { return s } } }
+    fail Wrong { why: "no answer from the page to $script" }
+}
+
+fn Tab.opens(mut t: Tab, url: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    t.takes_a_new_page()?
+    t.say("Emulation.setCPUThrottlingRate", "\"rate\":${t.slow}")?
+    t.say("Emulation.setDeviceMetricsOverride", "\"width\":${t.wide},\"height\":${t.high},\"deviceScaleFactor\":1,\"mobile\":false")?
+    t.say("Page.navigate", "\"url\":${quoted(url)}")?
+    let there = t.ask(THERE)?
+    if there != url { fail Wrong { why: "$url didn't open, $there did" } }
+    let _ = t.ask(HOLDS)?
+}
+
+fn Tab.mouse(mut t: Tab, does: Mouse, x: u64, y: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    match does { .Downs => { t.down = true }, .Ups => { t.down = false }, .Moves => () }
+    let (kind, button, count) = match does { .Moves => ("mouseMoved", if t.down { "left" } else { "none" }, 0u64), .Downs => ("mousePressed", "left", 1u64), .Ups => ("mouseReleased", "left", 1u64) }
+    let _ = t.say("Input.dispatchMouseEvent", "\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"button\":\"$button\",\"buttons\":${if t.down { 1u64 } else { 0 }},\"clickCount\":$count")?
+}
+
+fn Tab.drags(mut t: Tab, way: [(u64, u64)]) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    for i in 0..way.len() {
+        t.mouse(.Moves, way[i].0, way[i].1)?
+        if i == 0 { t.mouse(.Downs, way[i].0, way[i].1)? }
+        // A hand has to be seen on its way.
+        let _ = t.ask(calmly("1"))?
+    }
+}
+
+/// The numbers that Windows once gave to the keys that write nothing.
+const KEYS: [(str, u64, str); 7] = [("Tab", 9, ""), ("Enter", 13, "\r"), (" ", 32, " "), ("ArrowLeft", 37, ""), ("ArrowUp", 38, ""), ("ArrowRight", 39, ""), ("ArrowDown", 40, "")]
+
+fn Tab.key(mut t: Tab, name: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    for (key, number, text) in KEYS { if key == name {
+        for kind in ["keyDown", "keyUp"] { t.say("Input.dispatchKeyEvent", "\"type\":\"$kind\",\"key\":${quoted(name)},\"code\":${quoted(if name == " " { "Space" } else { name })},\"windowsVirtualKeyCode\":$number${if text == "" || kind == "keyUp" { "" } else { ",\"text\":${quoted(text)}" }}")? }
+        return
+    } }
+    fail Wrong { why: "there is no key `$name`" }
+}
+
+fn Tab.sees(mut t: Tab) -> Vec<u8> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    std.enc.base64_decode_vec(said(t.say("Page.captureScreenshot", "\"format\":\"jpeg\",\"quality\":92")?, "data"), .Standard) catch { _ => fail Wrong { why: "Chrome's picture can't be read" } }
+}
+
+fn keeps(move tab: Tab) -> std.sync.Mutex<Tab> { std.sync.Mutex.new(move tab) }
+
+fn hangs_up(move held: std.sync.Mutex<Tab>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } {
+    let Tab { line, .. } = std.sync.Mutex.into_inner(move held)
+    line.abort()
+}
+
+layer Chrome(move tab: Tab): Browser needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    let held: std.sync.Mutex<Tab> = keeps(move tab)
+    defer hangs_up(move held)
+
+    fn name() -> str { "Chrome" }
+    fn opens(url: str) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.opens(url)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn ask(script: str) -> str fails { Wrong } { held.with(|mut t: Tab| -> Result<str, Wrong> { try { .Ok(t.ask(calmly(script))?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn mouse(does: Mouse, x: u64, y: u64) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.mouse(does, x, y)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn press(x: u64, y: u64) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { for does in [Mouse.Moves, .Downs, .Ups] { t.mouse(does, x, y)? }; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn drags(way: [(u64, u64)]) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.drags(way)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn key(name: str) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.key(name)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn sees() -> Vec<u8> fails { Wrong } { held.with(|mut t: Tab| -> Result<Vec<u8>, Wrong> { try { .Ok(t.sees()?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn sized(wide: u64, high: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.wide = wide; t.high = high }) }
+    fn slows(times: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.slow = times }) }
+}
+
+/// Starts Chrome with nothing it remembers, and opens an empty page.
+fn starts(program: str, home: str) -> (std.sys.IoChild, Tab) needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { Wrong } {
+    let chrome = std.sys.command(program)
+    for a in ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=$home", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--autoplay-policy=document-user-activation-required", "--window-size=1280,800", "about:blank"] { chrome.args.push(a.clone()) }
+    let child = std.sys.spawn_io(chrome, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: true, reset_sigpipe: false }) catch { _ => fail Wrong { why: "$program can't be started" } }
+    let t = joins(listens(mut child)?) catch { Wrong { why, .. } => { child.abort(); fail Wrong { why } } }
+    (move child, move t)
+}
+
+/// Where it listens, which it says once it does.
+fn listens(mut child: std.sys.IoChild) -> str needs { std.sys.Clock } fails { Wrong } {
+    let said = std.bytes.Bytes.new()
+    let deadline = std.sys.Clock.now() + PATIENCE
+    while std.sys.Clock.now() < deadline {
+        // Nothing within a second only means that it isn't ready yet.
+        let _more = child.read_stderr_within(mut said, 1_000_000_000) catch { _ => 0 }
+        let text = said.to_str() catch { _ => "" }
+        if text.contains("ws://") {
+            let rest = text.split("ws://")[1].clone()
+            if rest.contains("\n") { return "ws://${rest.split("\n")[0].trim()}" }
+        }
+    }
+    fail Wrong { why: "Chrome doesn't say where it listens" }
+}
+
+fn joins(url: str) -> Tab needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { Wrong } {
+    let line = http.WsConn.connect(url, [], .None, http.WsDialConfig { allow_insecure: true, allow_private_ips: true, client: http.WsClientConfig { max_frame_bytes: 64_000_000, max_message_bytes: 64_000_000 } }) catch { _ => fail Wrong { why: "can't connect to $url" } }
+    let t = Tab { line: move line, next: 0, session: "", page: "", slow: 1, down: false, wide: 1280, high: 720 }
+    t.takes_a_new_page() catch { Wrong { why, .. } => { let Tab { line: last, .. } = move t; last.abort(); fail Wrong { why } } }
+    t
+}
+
+/// A page that nobody has been on, instead of the one before, which would take along all it has loaded.
+fn Tab.takes_a_new_page(mut t: Tab) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    let before = t.page.clone()
+    t.session = ""
+    t.page = said(t.say("Target.createTarget", "\"url\":\"about:blank\"")?, "targetId")
+    if before != "" { let _ = t.say("Target.closeTarget", "\"targetId\":${quoted(before)}")? }
+    t.session = said(t.say("Target.attachToTarget", "\"targetId\":${quoted(t.page)},\"flatten\":true")?, "sessionId")
+    // A page that isn't in front may be put to sleep.
+    let _ = t.say("Page.bringToFront", "")?
+}
+
+fn said(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(x) { x.as_str() ?? "" } else { "" } }

@@ -1,0 +1,92 @@
+/// A page in a real browser, for checks that press and look.
+///
+/// A check has nothing to do with how long something takes, or a slow computer would fail it now and then, and that is
+/// worse than no check. So the page has no time of its own, like a Blood test with `std.sys.Clock.Test`: its clock stands
+/// still from the start, and `passes(400)` is 400 ms for everything on it, at once. What has to be fetched first, like a
+/// song, is waited for with `until`, which looks for what has to come and not for how long it may take.
+namespace press
+
+/// `away` means that nothing is wrong with the page, but nobody could press: then the check has to start over, and counts for
+/// nothing.
+pub struct Wrong { why: str, away: bool = false }
+
+@derive(Copy)
+pub enum Mouse { Moves, Downs, Ups }
+
+/// Chrome and Safari each have a layer. A check only needs this, and doesn't know which one it got.
+pub service Browser {
+    fn name() -> str;
+    /// Opens a page, and stops its clock.
+    fn opens(url: str) fails { Wrong };
+    /// What a piece of script comes to, as text. Our pages have none of their own.
+    fn ask(script: str) -> str fails { Wrong };
+    /// Moves the mouse there, presses and lets go.
+    fn press(x: u64, y: u64) fails { Wrong };
+    /// One thing that a hand on a mouse does.
+    fn mouse(does: Mouse, x: u64, y: u64) fails { Wrong };
+    /// Presses at the first place, drags along the others, and holds on at the last. It is one thing and not many, as
+    /// Safari's driver forgets between two of them that the button is down.
+    fn drags(way: [(u64, u64)]) fails { Wrong };
+    /// Presses a key and lets go of it. "ArrowDown", "Tab" and " " are keys too.
+    fn key(name: str) fails { Wrong };
+    /// What can be seen, as a picture: JPEG from Chrome, PNG from Safari.
+    fn sees() -> Vec<u8> fails { Wrong };
+    /// How large the page is from the next one on.
+    fn sized(wide: u64, high: u64) fails { Wrong };
+    /// As on a computer that is so many times as slow, if the browser can do that.
+    fn slows(times: u64) fails { Wrong };
+}
+
+/// Only a browser that hangs takes so long, in nanoseconds.
+const PATIENCE: u64 = 30_000_000_000
+
+fn quoted(x: str) -> str { std.json.encode(x) }
+
+/// Once a page is there. Pictures, too, and the frames that are loaded at once.
+const THERE: str = "new Promise(r=>document.readyState=='complete'?r(1):addEventListener('load',()=>r(1))).then(()=>location.href)"
+
+/// Where the middle of something is, if somebody with a mouse could reach it. `it` is a piece of script that finds it, and
+/// `within` the frame it is in, or "".
+fn middle(it: str, within: str = "") -> (u64, u64) needs { Browser } fails { Wrong } {
+    let at = Browser.ask("(()=>{const f=${if within == "" { "null" } else { "document.querySelector(${quoted(within)})" }},d=f?f.contentDocument:document,e=$it;if(!e)return 'nobody is there';const b=f?f.getBoundingClientRect():{x:0,y:0},r=e.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2),o=d.elementFromPoint(x,y),t=document.elementFromPoint(x+b.x,y+b.y);return o&&(o==e||e.contains(o))&&(!f||t==f)?(x+b.x)+' '+(y+b.y):'something else is in front'})()")?
+    let place = at.split(" ")
+    let (x, y) = (std.num.parse_u64(place[0]) ?? 0, if place.len() == 2 { std.num.parse_u64(place[1]) ?? 0 } else { 0 })
+    if x == 0 || y == 0 { fail Wrong { why: "`$it` can't be pressed: $at" } }
+    (x, y)
+}
+
+fn presses_it(it: str, within: str = "") needs { Browser } fails { Wrong } {
+    let (x, y) = middle(it, within)?
+    Browser.press(x, y)?
+}
+
+/// Presses what `selector` finds.
+fn presses(selector: str, within: str = "") needs { Browser } fails { Wrong } { presses_it("d.querySelector(${quoted(selector)})", within)? }
+
+/// So many milliseconds pass on the page, and none here.
+fn passes(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{document.body.offsetWidth;for(const a of moving())a.currentTime+=$ms})()")? }
+
+/// Lets everything that moves arrive. What goes on forever stays where it is.
+fn rests() needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{document.body.offsetWidth;for(const a of moving())try{a.finish()}catch{}})()")? }
+
+/// Waits until `script` comes to `want`, for as long as that takes, unless it never will.
+fn until(what: str, script: str, want: str) needs { Browser, std.sys.Clock } fails { Wrong } {
+    let deadline = std.sys.Clock.now() + PATIENCE
+    let got = Browser.ask(script)?
+    while got != want {
+        if std.sys.Clock.now() > deadline { fail Wrong { why: "$what: it stays `$got` and never becomes `$want`" } }
+        std.sys.Clock.sleep(std.time.millis(50))
+        got = Browser.ask(script)?
+    }
+}
+
+fn same(what: str, got: str, want: str) fails { Wrong } { if got != want { fail Wrong { why: "$what: `$got` and not `$want`" } } }
+
+/// Holds whatever begins to move at its start. The page hears of it with the first picture of it, and before that no time
+/// has passed for it, however long the picture took. Chrome could stop the clock from outside, but then it tells of every
+/// single thing that moves, and with a sky full of stars it does nothing else anymore. What goes by the
+/// place of something, and not by time, is left alone.
+const HOLDS: str = "(()=>{const seen=new WeakSet();window.moving=()=>document.getAnimations().filter(a=>a.timeline===document.timeline);window.holds=()=>{for(const a of moving())if(!seen.has(a)){seen.add(a);a.pause();a.currentTime=0}};for(const k of ['transitionrun','animationstart'])document.addEventListener(k,holds,true);holds()})()"
+
+/// The same question, asked once the page has drawn what was pressed before.
+fn calmly(script: str) -> str { "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>{holds();return ($script)})" }

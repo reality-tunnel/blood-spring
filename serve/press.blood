@@ -1,0 +1,116 @@
+/// Presses buttons on our pages in the real Chrome and the real Safari, and looks.
+///
+///     ./makepress demo 20           each check so many times in both
+///     ./makepress demo 20 Chrome    only in this one
+///     ./makepress demo 1 both pong    only this check
+///
+/// And makes pictures of them: see shoot.blood.
+namespace press
+
+/// Every other time on a computer that is six times as slow.
+fn slow(time: u64) -> u64 { if time % 2 == 1 { 6 } else { 1 } }
+
+fn in_chrome(site: str, times: u64, only: str, pictures: [str]) -> u64 needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.HostLookup, tls.Tls } fails { Wrong } {
+    let home = "/tmp/blood-spring-press-${std.sys.Process.pid()}"
+    let (child, tab) = starts(std.sys.Env.var("CHROME") ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", home)?
+    let bad: u64 = 0
+    provide { Chrome(move tab) } {
+        if pictures.len() > 0 {
+            let known = shoots(site, pictures) catch { Wrong { why, .. } => { std.sys.Stdio.eprintln(why); bad = 1; true } }
+            if !known { std.sys.Stdio.eprintln("see shoot.blood for what to say"); bad = 1 }
+        } else { for check in CHECKS {
+            if only != "" && only != check { continue }
+            let failed: u64 = 0
+            for i in 0..times { one(check, site, slow(i)) catch { Wrong { why, .. } => { failed += 1; std.sys.Stdio.eprintln("Chrome, $check, time ${i + 1}: $why") } } }
+            std.sys.Stdio.eprintln("Chrome, $check: ${times - failed} of $times")
+            bad += failed
+        } }
+    }
+    child.abort()
+    std.sys.Fs.remove_tree(home) catch { _ => std.sys.Stdio.eprintln("$home is still there") }
+    bad
+}
+
+/// Each time in a window of its own, as a new one comes to the front. If somebody gets in the way, that time doesn't count, and
+/// another one takes its place, unless there are too many of them.
+fn in_safari(site: str, times: u64, port: u64, only: str) -> u64 needs { std.sys.Process, http.Client, std.sys.Clock, std.sys.Stdio } fails { Wrong } {
+    let child = helper("/usr/bin/safaridriver", ["-p", "$port"])?
+    let bad: Result<u64, str> = try {
+        answers("http://127.0.0.1:$port/status")?
+        let bad: u64 = 0
+        for check in CHECKS {
+            if only != "" && only != check { continue }
+            let (failed, done, away) = (0u64, 0u64, 0u64)
+            while done < times {
+                let at = window("http://127.0.0.1:$port")?
+                let end: Result<bool, str> = try { provide { Safari(at) } { one(check, site, 1)? }; .Ok(true) } catch { Wrong { why, away } => if away { .Ok(false) } else { .Err(why) } }
+                let _ = http.Client.delete(at) catch { _ => fail Wrong { why: "Safari's window doesn't close" } }
+                match end {
+                    .Ok(pressed) => if pressed { done += 1 } else { away += 1 }
+                    .Err(why) => { done += 1; failed += 1; std.sys.Stdio.eprintln("Safari, $check, time $done: $why") }
+                }
+                if away > times + 9 { fail Wrong { why: "Safari, $check: no answer, as its window never stays in front. Please leave it alone for a minute" } }
+            }
+            std.sys.Stdio.eprintln("Safari, $check: ${times - failed} of $times${if away == 0 { "" } else { ", and $away that don't count, as the window wasn't in front" }}")
+            bad += failed
+        }
+        .Ok(bad)
+    } catch { Wrong { why, .. } => .Err(why) }
+    child.abort()
+    match bad { .Ok(n) => n, .Err(why) => fail Wrong { why } }
+}
+
+fn helper(program: str, args: [str]) -> std.sys.IoChild needs { std.sys.Process } fails { Wrong } {
+    let c = std.sys.command(program)
+    for a in args { c.args.push(a.clone()) }
+    std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: false }) catch { _ => fail Wrong { why: "$program can't be started" } }
+}
+
+/// Waits until somebody is there.
+fn answers(url: str) needs { http.Client, std.sys.Clock } fails { Wrong } {
+    let deadline = std.sys.Clock.now() + PATIENCE
+    while std.sys.Clock.now() < deadline {
+        let there = try { http.Client.get(url)?; true } catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => false }
+        if there { return }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    fail Wrong { why: "nobody is at $url" }
+}
+
+/// Shows the pages to whoever `does` something with them, and answers with how much was wrong.
+fn run(folder: str, job: Job) -> u64 needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.sys.Fs, std.sys.Stdio, http.HostLookup, http.Client, tls.Tls } fails { Wrong } {
+    // Each run has places of its own, so that two don't get in each other's way.
+    let port = 20_000 + std.sys.Process.pid().to_u64() % 20_000 * 2
+    let server = helper("./makeserve", [folder.clone(), "$port"])?
+    let site = "http://127.0.0.1:$port"
+    let end: Result<u64, str> = try {
+        answers("$site/radio-off.html")?
+        let bad: u64 = 0
+        if job.chrome { bad += in_chrome(site, job.times, job.check, job.pictures)? }
+        if job.safari { bad += in_safari(site, job.times, port + 1, job.check)? }
+        .Ok(bad)
+    } catch { Wrong { why, .. } => .Err(why) }
+    server.abort()
+    match end { .Ok(bad) => bad, .Err(why) => fail Wrong { why } }
+}
+
+/// `check` is the only one, or "" for all. With `pictures` there are no checks.
+struct Job { times: u64 = 0, chrome: bool = true, safari: bool = false, check: str = "", pictures: Vec<str> = [] }
+
+fn wanted(args: [str]) -> (str, Job) fails { Wrong } {
+    if args.len() > 2 && (args[0] == "still" || args[0] == "share" || args[0] == "film") { return (args[1].clone(), Job { pictures: [a.clone() for a in args] }) }
+    if args.len() < 2 || args.len() > 4 { fail Wrong { why: "usage: press FOLDER TIMES [Chrome | Safari | both] [the name of a check]" } }
+    let times = std.num.parse_u64(args[1]) catch { _ => fail Wrong { why: "`${args[1]}` isn't a number of times" } }
+    let where = if args.len() > 2 { args[2].clone() } else { "both" }
+    if where != "both" && where != "Chrome" && where != "Safari" { fail Wrong { why: "there is no browser `$where` here" } }
+    let check = if args.len() > 3 { args[3].clone() } else { "" }
+    if check != "" && !known(check) { fail Wrong { why: "there is no check `$check`" } }
+    (args[0].clone(), Job { times, chrome: where != "Safari", safari: where != "Chrome", check })
+}
+
+pub fn main() -> u8 { provide { std.sys.Host, tls.Disabled, http.LiteralLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+    try {
+        let (folder, job) = wanted(std.os.args())?
+        if run(folder, job)? == 0 { 0 } else { 1 }
+    } catch { Wrong { why, .. } => { std.sys.Stdio.eprintln(why); 2 } }
+} }
