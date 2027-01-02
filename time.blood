@@ -197,7 +197,7 @@ fn Pose.brief(a: Pose, all: [Pose]) -> str {
 fn factor(x: f64) -> str { spring.decimal((x * 1000.0).round().to_i64(), 3) }
 
 /// Makes an element of a fixed size, in the middle of the window, as large as the window allows.
-pub fn Page.fit(mut p: Page, selector: str, wide: u64, high: u64) {
+pub fn Page.fit(mut p: Page, selector: str, wide: u64, high: u64) needs { Root } {
     p.css("@property --wide{syntax:\"<length>\";inherits:true;initial-value:${wide}px}@property --high{syntax:\"<length>\";inherits:true;initial-value:${high}px}:root{--wide:100vw;--high:100vh}html,body{height:100%;margin:0;overflow:hidden}")
     // A length through a length is a number only by way of an angle.
     p.css("$selector{position:absolute;left:50%;top:50%;width:${wide}px;height:${high}px;margin:-${high / 2}px 0 0 -${wide / 2}px;overflow:hidden;scale:min(tan(atan2(var(--wide),${wide}px)),tan(atan2(var(--high),${high}px)))}")
