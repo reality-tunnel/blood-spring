@@ -1,4 +1,4 @@
-<img src="assets/demo.svg" alt="A beating heart made of numbers. Under it, a GPT writes functions in Blood, letter by letter." width="100%">
+<img src="assets/demo.svg" alt="A beating heart made of numbers. Under it, a GPT writes functions in Blood, and each letter runs down into its number." width="100%">
 
 # blood-spring 🩸
 
@@ -32,7 +32,7 @@ The comments are the docs. Start with page.blood, then what you need:
   time.blood    what happens by itself, and any motion you can calculate
   stops.blood   carousels, tabs, dials
   paint.blood   colours on springs
-  drawn.blood   a font in which words are drawings: type cow and there is one
+  drawn.blood   a font in which words are drawings: type cow and there is one. And one that melts
   machine.blood numbers that go on by themselves, for games
   throw.blood   things to grab and throw
   liquid.blood  a tank of something
