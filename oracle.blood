@@ -47,7 +47,7 @@ fn piece(mut d: page.Dice, deep: u64, a: Around) -> str {
         9 => tag("select", c, "<option>Red</option>")
         10 => tag("textarea", "$c${chance(mut d, 0.3, ["placeholder=P"])}", one(mut d, ["", "t"]))
         11 => if a.label { words(mut d) } else if d.next() < 0.6 { tag("label", " for=${one(mut d, ["a", "b", "none"])}$c", several(mut d, deep, Around { pressed: true, label: true })) } else { tag("label", c, several(mut d, deep, Around { pressed: true, label: true })) }
-        12 => if a.label || a.pressed { words(mut d) } else { tag("label", "", "${words(mut d)}${one(mut d, ["<input$c>", "<input type=checkbox$c>", "<select$c><option>Red</option></select>", "<textarea$c>t</textarea>"])}") }
+        12 => if a.label || a.pressed { words(mut d) } else { tag("label", "", "${words(mut d)}${one(mut d, ["<input$c>", "<input type=checkbox$c>", "<select$c><option>Red</option></select>", "<textarea$c></textarea>"])}") }
         13 => tag("iframe", c, "")
         14 => tag("svg", "${chance(mut d, 0.6, ["role=img"])}$c", one(mut d, ["", "<title>T</title>", "<title></title>", "<text>x</text>"]))
         15 => tag(one(mut d, ["ul", "ol", "dl"]), c, items(mut d, deep, a))
