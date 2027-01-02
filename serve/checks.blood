@@ -157,7 +157,7 @@ fn chooses(button: str, id: str, clock: str) needs { Browser, std.sys.Clock } fa
 fn types(word: str) needs { Browser } fails { Wrong } { for i in 0..word.len() { Browser.key(word[i..i + 1].clone())? } }
 
 /// The mind begins a little after the last key, and until then it shows that it will.
-fn thinks() needs { Browser } fails { Wrong } { let _ = Browser.ask("1")?; passes(400)? }
+fn thinks() needs { Browser } fails { Wrong } { let _ = Browser.ask("1")?; passes(750)? }
 
 fn agrees(what: str, begins: str) needs { Browser } fails { Wrong } {
     let shown = Browser.ask(SHOWN)?
@@ -182,6 +182,8 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     for _ in 0u64..4 { same("nobody has typed", Browser.ask(waits)?, "true 1 36")?; passes(2000)? }
     types("s")?
     same("the first letter", Browser.ask(waits)?, "true 0 36")?
+    passes(360)?
+    same("a short pause between keys", Browser.ask(SHOWN)?, "it thinks")?
     Browser.key("Backspace")?
     same("and without it", Browser.ask(waits)?, "true 1 36")?
     // A click near the edge of the box is one into the text, too.
