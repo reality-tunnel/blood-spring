@@ -63,3 +63,11 @@ presser:
 #   just flame Chrome "press .key; | wait 2000" radio.html
 flame browser steps +pages: presser
     ./makepress flame {{justfile_directory()}}/demo flame.html {{browser}} 6 "{{steps}}" {{pages}}
+
+# Asks the real axe about so many made-up pieces of HTML, and shows where rules.blood thinks otherwise. axe is JavaScript and
+# not ours (MPL-2.0), so it's fetched once and stays out of here.
+axe pieces="3000" from="1": presser
+    mkdir -p .axe && printf '<!doctype html><html lang=en><meta charset=utf-8><title>Blank</title><body>' > .axe/blank.html
+    test -s .axe/axe.js || curl -fsSo .axe/axe.js https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js
+    blood build oracle.main --opt 3 -o makeoracle && ./makeoracle {{pieces}} {{from}} > .axe/pieces
+    ./makepress axe .axe .axe/axe.js .axe/pieces

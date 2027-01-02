@@ -14,6 +14,9 @@ pub struct Fault { pub rule: str, pub why: str }
 @derive(Copy, Eq)
 pub enum Kind { Whole, Part, Picture }
 
+/// Those that axe has too, for the oracle.
+pub const NAMES: [str; 20] = ["aria-hidden-focus", "button-name", "document-title", "duplicate-id", "empty-heading", "frame-title", "heading-order", "html-has-lang", "image-alt", "input-button-name", "input-image-alt", "label", "link-name", "meta-viewport", "presentation-role-conflict", "role-img-alt", "select-name", "svg-img-alt", "tabindex", "aria-command-name"]
+
 const PRESSED: [str; 11] = ["a", "button", "input", "select", "textarea", "label", "summary", "audio", "video", "iframe", "form"]
 
 fn among(x: str, all: [str]) -> bool {

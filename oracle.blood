@@ -1,0 +1,86 @@
+/// Makes up small pieces of HTML, good and bad, and says what rules.blood thinks of each. `just axe` asks the real axe the
+/// same in Chrome (serve/axe.blood). Where the two differ, one of them is wrong, and nobody had to think of the case.
+///
+///     ./makeoracle 3000 1      so many pieces, from this one on. The same number is always the same piece
+namespace oracle
+
+/// What can't be inside of itself: browsers would close the first one.
+@derive(Copy)
+struct Around { pressed: bool = false, label: bool = false }
+
+fn one(mut d: page.Dice, all: [str]) -> str { all[d.pick(all.len())].clone() }
+fn chance(mut d: page.Dice, of: f64, all: [str]) -> str { if d.next() < of { " ${one(mut d, all)}" } else { "" } }
+
+const ROLES: [str; 22] = ["button", "link", "img", "presentation", "none", "heading", "checkbox", "switch", "textbox", "list", "listitem", "tab", "dialog", "group", "buton", "slider", "progressbar", "menuitem", "option", "listbox", "tooltip", "radio"]
+const ARIA: [str; 14] = ["aria-checked=true", "aria-checked=maybe", "aria-expanded=true", "aria-lable=x", "aria-level=2", "aria-valuenow=3", "aria-pressed=false", "aria-live=polite", "aria-live=loud", "aria-selected=true", "aria-controls=a", "aria-describedby=none", "aria-required=true", "aria-hidden=true"]
+
+/// What every element can have.
+fn common(mut d: page.Dice) -> str {
+    let out = chance(mut d, 0.15, ["id=a", "id=b"])
+    out.push(chance(mut d, 0.08, ["title=\"\"", "title=T", "title=\" \""]))
+    out.push(chance(mut d, 0.12, ["aria-label=\"\"", "aria-label=L", "aria-label=\" \""]))
+    out.push(chance(mut d, 0.08, ["aria-labelledby=a", "aria-labelledby=b", "aria-labelledby=\"a b\"", "aria-labelledby=none"]))
+    out.push(chance(mut d, 0.04, ["hidden", "inert", "style=display:none", "style=visibility:hidden"]))
+    out.push(chance(mut d, 0.08, ["tabindex=0", "tabindex=-1", "tabindex=2"]))
+    if d.next() < 0.1 { out.push(" role=${one(mut d, ROLES)}") }
+    if d.next() < 0.08 { out.push(" ${one(mut d, ARIA)}") }
+    out
+}
+
+fn words(mut d: page.Dice) -> str { one(mut d, ["x", "Go", "", " ", "x y"]) }
+
+fn tag(name: str, more: str, inside: str) -> str { "<$name$more>$inside</$name>" }
+
+fn piece(mut d: page.Dice, deep: u64, a: Around) -> str {
+    let c = common(mut d)
+    match d.pick(20) {
+        0 => "<img src=\"data:,\"${one(mut d, ["", " alt=\"\"", " alt=A", " alt=\" \""])}$c>"
+        1 => "<img src=\"data:,\"$c>"
+        2 => if a.pressed { words(mut d) } else { tag("button", "$c${chance(mut d, 0.1, ["disabled"])}", several(mut d, deep, Around { pressed: true, label: a.label })) }
+        3 => if a.pressed { words(mut d) } else { tag("button", c, words(mut d)) }
+        4 => if a.pressed { words(mut d) } else { tag("a", "${one(mut d, [" href=#x", " href=#x", ""])}$c", several(mut d, deep, Around { pressed: true, label: a.label })) }
+        5 => tag("h${d.pick(6) + 1}", c, words(mut d))
+        6 => "<input$c>"
+        7 => "<input type=${one(mut d, ["text", "checkbox", "radio", "hidden", "range"])}${chance(mut d, 0.3, ["placeholder=P", "value=V", "alt=A"])}$c>"
+        8 => "<input type=${one(mut d, ["button", "submit", "reset", "image"])}${chance(mut d, 0.5, ["value=\"\"", "value=V", "alt=A", "alt=\"\""])}$c>"
+        9 => tag("select", c, "<option>Red</option>")
+        10 => tag("textarea", "$c${chance(mut d, 0.3, ["placeholder=P"])}", one(mut d, ["", "t"]))
+        11 => if a.label { words(mut d) } else { tag("label", "${chance(mut d, 0.6, ["for=a", "for=b", "for=none"])}$c", several(mut d, deep, Around { pressed: a.pressed, label: true })) }
+        12 => if a.label { words(mut d) } else { tag("label", "", "${words(mut d)}<input$c>") }
+        13 => tag("iframe", c, "")
+        14 => tag("svg", "${chance(mut d, 0.6, ["role=img"])}$c", one(mut d, ["", "<title>T</title>", "<title></title>", "<text>x</text>"]))
+        15 => tag(one(mut d, ["ul", "ol", "dl"]), c, items(mut d, deep, a))
+        16 => "${tag("x-y", c, "<template shadowrootmode=open>${several(mut d, deep, a)}${one(mut d, ["", "<slot></slot>", "<slot name=a></slot>", "<slot>f</slot>"])}</template>${one(mut d, ["", "x", "<b slot=a>x</b>"])}")}"
+        17 => tag("details", "", tag("summary", c, words(mut d)))
+        _ => tag(one(mut d, ["div", "span", "nav", "main"]), c, several(mut d, deep, a))
+    }
+}
+
+/// What is in a list, and what shouldn't be.
+fn items(mut d: page.Dice, deep: u64, a: Around) -> str {
+    page.join(d.pick(3), "") { _ => match d.pick(5) { 0 => "<li>x</li>", 1 => "<dt>x</dt><dd>y</dd>", 2 => "<dd>y</dd>", 3 => several(mut d, deep, a), _ => tag("li", common(mut d), "y") } }
+}
+
+fn several(mut d: page.Dice, deep: u64, a: Around) -> str {
+    if deep == 0 { return words(mut d) }
+    page.join(1 + d.pick(2), "") { _ => if d.next() < 0.4 { words(mut d) } else { piece(mut d, deep - 1, a) } }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let many = if args.len() > 0 { std.num.parse_u64(args[0]) ?? 1000 } else { 1000 }
+        let from = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 1 } else { 1 }
+        // First the names of the rules there are, and then a piece in each line, with those that it breaks.
+        let out = "${page.join(rules.NAMES.len(), " ") { i => rules.NAMES[i].clone() }}\n"
+        for seed in from..from + many {
+            let d = page.Dice { state: seed * 7919 }
+            let html = several(mut d, 1 + seed % 3, Around {})
+            let broken: Vec<str> = []
+            for f in rules.faults(html, .Part) { if !broken.contains(f.rule) { broken.push(f.rule.clone()) } }
+            out.push("${std.json.encode(html)}\t${page.join(broken.len(), " ") { i => broken[i].clone() }}\n")
+        }
+        std.sys.Stdio.write_out(out) catch { _ => return 1 }
+        0
+    }
+}
