@@ -11,7 +11,7 @@ namespace press
 struct Poster { page: str, says: str, css: str, act: str }
 
 const POSTERS: [Poster; 6] = [
-    Poster { page: "roswell", says: "A GPT in CSS.|No JavaScript.|It took my cow.", css: ".say{color:#f2f5dc}main{position:absolute!important;left:-40px;top:-50px;width:2000px;min-height:0!important}web-gpt{max-width:none!important}body{overflow:hidden}", act: "30900" }
+    Poster { page: "roswell", says: "GPT CSS|Invasion of the|Web Components", css: ".say{color:#f2f5dc}.say:not(.say+.say){font-size:136px!important;line-height:1!important;margin-top:-52px!important;color:#dff29a!important}.say+.say{font-size:78px!important}main{position:absolute!important;left:-40px;top:-50px;width:2000px;min-height:0!important}web-gpt{max-width:none!important}body{overflow:hidden}", act: "30900" }
     Poster { page: "finish", says: "CSS that|writes CSS.", css: "form{display:block;padding:0}h1,.below,.more{display:none!important}.line{position:absolute!important;left:556px;top:60px;width:684px!important;max-width:none!important;height:520px!important}.keys{grid-template-rows:repeat(5,72px)!important}.keys label{height:72px!important}.line{font-size:36px!important}b::before{animation:none!important}", act: "keys tra" }
     Poster { page: "hang", says: "", css: ".top h1{zoom:1.1}.lamps{margin-top:-300px!important;border:0!important}", act: "scroll" }
     Poster { page: "pong", says: "Pong,|in CSS.", css: "form>*:not(:has(.field)){display:none!important}body{display:block!important}.field{position:absolute!important;left:500px;top:110px;zoom:1}", act: "play" }

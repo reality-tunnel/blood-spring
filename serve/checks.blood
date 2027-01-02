@@ -171,6 +171,13 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     // It may have begun to think before its width was known.
     thinks()?
     same("at first", Browser.ask(SHOWN)?, "returns the node thing")?
+    // The text has the focus from the start, and the show goes on until the first letter.
+    let home = "(()=>{const r=document.querySelector('web-gpt').shadowRoot;return (document.activeElement===document.querySelector('[contenteditable]'))+' '+getComputedStyle(r.querySelector('.taken')).animationDuration})()"
+    same("nobody has typed", Browser.ask(home)?, "true 9s")?
+    types("s")?
+    same("the first letter", Browser.ask(home)?, "true 0s")?
+    Browser.key("Backspace")?
+    same("and without it", Browser.ask(home)?, "true 9s")?
     // Each stop of the dial, and its first three messages.
     for stop in 0u64..5 {
         chooses("#s$stop", "s$stop", "seed$stop")?
