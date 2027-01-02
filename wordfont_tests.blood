@@ -1,0 +1,73 @@
+namespace wordfont
+
+fn some() -> List { List.of(["saucers", "saucer", "cow", "sausage", "cat", "category"]) }
+
+/// What is made of a word that isn't on the list, glyph by glyph.
+fn shaped(word: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in 0..std.num.min(word.len(), LETTERS) {
+        let letter = (word.byte(k) - 'a').to_u64()
+        out.push(placed(k, letter))
+        let gaps = match k { 3 => letter + 1, 4 => 27 * (letter + 1), _ => 0 }
+        for _ in 0..gaps { out.push(GAP) }
+    }
+    out
+}
+
+test "each beginning is on the list once, with the word it will be" {
+    let l = some()
+    let found: Vec<str> = []
+    for r in l.runs { for n in r.from..r.to + 1 {
+        found.push(l.words[r.word][0..n].clone())
+        // Its number says how long it is.
+        assert l.starts[r.at + n - r.from - 1].deep == n && l.starts[r.at + n - r.from - 1].letter == (l.words[r.word].byte(n - 1) - 'a').to_u64()
+    } }
+    assert found.len() == l.starts.len()
+    for w in 0..l.words.len() { assert l.runs[w].word == w && l.runs[w].to == l.words[w].len() }
+    for (start, word) in [("s", "saucer"), ("sau", "saucer"), ("saucers", "saucers"), ("saus", "sausage"), ("c", "cow"), ("ca", "cat"), ("cat", "cat"), ("cate", "category")] {
+        let times: u64 = 0
+        for r in l.runs { for n in r.from..r.to + 1 { if l.words[r.word][0..n] == start { times += 1; assert l.words[r.word] == word } } }
+        assert times == 1
+    }
+}
+
+test "no two widths are closer than a pixel, for all words that the page knows" {
+    let lines = provide { std.sys.Host } { std.sys.Fs.read_text("gpt/words.txt")? }
+    let l = List.of(lines.lines())
+    assert l.fits()
+    // No beginning has two numbers, and none is missing.
+    let all: Map<str, bool> = Map.new()
+    for w in l.words { for n in 1..w.len() + 1 { all.insert(w[0..n].clone(), true) } }
+    assert all.len() == l.starts.len()
+    let bytes = l.font()
+    let face = text.font.Face.from_bytes(bytes)?
+    let last: u64 = 4 * BEFORE
+    for i in 0..l.starts.len() {
+        let here = face.advance_width(.from_u16((LISTED + i).to_u16())).to_u64()
+        assert here == last + 4
+        last = here
+    }
+    // And all before the first that is spelled.
+    assert last + 4 < SPELLED_UNITS
+}
+
+test "a word that isn't on the list is spelled by its width, and it fits in the line" {
+    let bytes = some().font()
+    let face = text.font.Face.from_bytes(bytes)?
+    for (word, units) in [("a", 1u64), ("z", 26), ("aa", 28), ("dog", 4 + 15 * 27 + 7 * 729), ("zzzzz", 27 * 27 * 27 * 27 * 27 - 1)] {
+        let sum: u64 = 0
+        for g in shaped(word) { sum += face.advance_width(.from_u16(g.to_u16())).to_u64() }
+        assert sum == SPELLED_UNITS + units && sum / 4 + 10 < LINE
+    }
+}
+
+test "another program finds the font in order, and the signs in it" {
+    let bytes = some().font()
+    text.font.verify_checksums(bytes)?
+    let face = text.font.Face.from_bytes(bytes)?
+    assert face.glyph_count().to_u64() == LISTED + some().starts.len()
+    // a, z, A, Z, and a space, 0 and ~.
+    for (sign, glyph) in [(97u32, TYPED), (122, TYPED + 25), (65, TYPED), (90, TYPED + 25), (32, ENDED), (48, ENDED), (126, ENDED)] {
+        assert face.glyph_id(sign) == .Some(text.font.GlyphId.from_u16(glyph.to_u16()))
+    }
+}

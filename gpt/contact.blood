@@ -1,0 +1,50 @@
+/// Teaches a mind the lines that `abduct` has picked, or lets it talk.
+///
+///     ./makecontact lines.txt 16000 32 1 > gpt/roswell.txt
+///     ./makecontact gpt/roswell.txt 0.6
+namespace contact
+
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks } { study() } }
+
+fn study() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    try {
+        let args = std.os.args()
+        if args.len() == 2 {
+            let mind = dream.remember(std.sys.Fs.read_text(args[0])?)?
+            let warm = std.num.parse_f64(args[1])?
+            for stop in 0..5u64 {
+                let said: Vec<str> = std.tasks.par_map_dynamic([i for i in 1..1001u64], 1, |seed: u64| -> str { "$stop $seed ${abduct.says(mind, stop.to_f64() / 4.0, warm, seed)}\n" })
+                for line in said { std.sys.Stdio.write_out(line)? }
+            }
+            return 0
+        }
+        if args.len() == 3 {
+            // What it makes of some first words, with a seed for each line.
+            let mind = dream.remember(std.sys.Fs.read_text(args[0])?)?
+            let warm = std.num.parse_f64(args[1])?
+            for first in args[2].split(",") { for stop in 0..5u64 {
+                let said: Vec<str> = std.tasks.par_map_dynamic([i for i in 1..1001u64], 1, |seed: u64| -> str { "$stop $seed ${abduct.says(mind, stop.to_f64() / 4.0, warm, seed, first)}\n" })
+                for line in said { std.sys.Stdio.write_out(line)? }
+            } }
+            return 0
+        }
+        if args.len() != 4 { std.sys.Stdio.eprintln("usage: contact LINES STEPS WIDTH LAYERS > MIND, or contact MIND WARM [WORDS,WORDS]"); return 2 }
+        let lines = std.sys.Fs.read_text(args[0])?.lines()
+        let letters = learn.signs(lines)
+        // The mark is where it starts, so the sign for the start goes.
+        let docs: Vec<Vec<u64>> = [doc[1..doc.len()].to_vec() for doc in learn.spelled(lines, letters)]
+        let places: u64 = 0
+        for doc in docs { places = std.num.max(places, doc.len() - 1) }
+        let d = page.Dice { state: 5 }
+        for i in 0..docs.len() { let k = i + d.pick(docs.len() - i); let x = docs[i].clone(); docs[i] = docs[k].clone(); docs[k] = move x }
+        let shape = gpt.Shape { letters: letters.len() + 1, places, width: std.num.parse_u64(args[2])?, layers: std.num.parse_u64(args[3])? }
+        std.sys.Stdio.eprintln("${docs.len()} lines, ${letters.len()} letters, $places places, ${shape.size()} numbers")
+        let p = gpt.train(shape, docs, std.num.parse_u64(args[1])?, 8)
+        let all: Vec<f64> = std.tasks.par_map_dynamic(docs, 1, |doc: Vec<u64>| -> f64 { gpt.lesson(shape, p, doc).0 })
+        let loss = 0.0f64
+        for x in all { loss += x / docs.len().to_f64() }
+        std.sys.Stdio.eprintln("loss $loss")
+        std.sys.Stdio.write_out("$letters\n${shape.places} ${shape.width} ${shape.heads} ${shape.layers}\n${page.join(p.len(), " ") { i => "${gpt.thousandths(p[i])}" }}\n")?
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("can't read or write that"); 1 } }
+}
