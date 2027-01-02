@@ -29,6 +29,15 @@ test "each rule finds its mistake, and lets the same thing pass once it's right"
         ("empty-heading", "<h2></h2>", "<h2>a</h2>")
         ("aria-hidden-focus", "<div aria-hidden=true><a href=x>y</a></div>", "<div aria-hidden=true><a>y</a></div>")
         ("meta-viewport", "<meta name=viewport content=\"user-scalable=no\">", "<meta name=viewport content=\"width=device-width\">")
+        ("label", "<label for=x>Name</label><x-y><template shadowrootmode=open><input id=x></template></x-y>", "<x-y><template shadowrootmode=open><label for=x>N</label><input id=x></template></x-y><x-y><template shadowrootmode=open><label for=x>N</label><input id=x></template></x-y>")
+        ("button-name", "<x-y><template shadowrootmode=open><button><slot></slot></button></template></x-y>", "<x-y><template shadowrootmode=open><button><slot></slot></button></template>Save</x-y>")
+        ("button-name", "<x-y><template shadowrootmode=open><button><slot name=a></slot></button></template>Save</x-y>", "<x-y><template shadowrootmode=open><button><slot name=a></slot></button></template><b slot=a>Save</b></x-y>")
+        ("button-name", "<button aria-labelledby=a></button><i id=a></i>", "<button aria-labelledby=\"a b\"></button><i id=a></i><i id=b>Save</i>")
+        ("button-name", "<button><span hidden>Save</span></button>", "<div inert aria-hidden=true><button>Save</button></div><div hidden><button></button></div><template><button></button></template>")
+        ("select-name", "<label><select><option>Red</option></select></label>", "<label>Colour <select><option>Red</option></select></label>")
+        ("input-button-name", "<input type=button>", "<input type=button value=Go><input type=submit><input placeholder=Name>")
+        ("input-image-alt", "<input type=image src=a.png>", "<input type=image src=a.png alt=Go>")
+        ("meta-viewport", "<meta name=viewport content=\"width=device-width, maximum-scale=1.5\">", "<meta name=viewport content=\"maximum-scale=10\">")
         ("no-script", "<script>1</script>", "<style>a{}</style>")
         ("no-script", "<p onclick=x>a</p>", "<p>on</p>")
     ] {
@@ -50,4 +59,12 @@ test "what is hidden from a screen reader needs no name" {
 test "it says where" {
     let all = faults("<p>x</p><img id=cow src=a.png>", .Part)
     assert all.len() == 1 && all[0].why.contains("<img id=\"cow\" src=\"a.png\">")
+}
+
+test "a picture is XML, and one sloppy tag would leave it empty" {
+    for (bad, why) in [("<p>a<br>b</p>", "`<br>` has to end"), ("<br>", "`<br>` has to end"), ("<p class=a>x</p>", "quotes"), ("<p>a&nbsp;b</p>", "`&nbsp`"), ("x</p>", "ends nothing"), ("<x-y><template shadowrootmode=open></template></x-y>", "quotes")] {
+        let all = faults(bad, .Picture)
+        assert all.len() == 1 && all[0].rule == "picture" && all[0].why.contains(why)
+    }
+    assert broken("<p class=\"a\">a &amp; b<br/>&#8594; é</p><style><![CDATA[a>b{} /* & */]]></style>", .Picture) == ""
 }

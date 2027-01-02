@@ -1,6 +1,6 @@
 namespace page
 
-fn whats_wrong(inside: (mut Page) -> (), tag: str) -> str needs { std.tasks.Tasks, Output } {
+fn whats_wrong(inside: (mut Page) -> (), tag: str) -> str needs { std.tasks.Tasks, Output, Root } {
     try { let _ = write("x") { p => p.component(tag, "") { p => inside(mut p) } }?; "" } catch { Broken { why } => why, _ => "" }
 }
 
@@ -32,11 +32,43 @@ test "only whole rules leave, and only from the top" {
         let (none, all) = apart(css)
         assert none == "" && all == css
     }
-    assert apart("@property\n--x{syntax:'}'}p{color:red}") == ("@property\n--x{syntax:'}'}", "p{color:red}") && named("@property\n--x{syntax:'}'}").contains("--x")
+    assert apart("@property\n--x{syntax:'}'}p{color:red}") == ("@property\n--x{syntax:'}'}", "p{color:red}") && named("@property\n--x{syntax:'}'}")?.contains("--x")
     assert apart("@font-face{font-family:x;src:url(data:font/ttf;base64,AA==)}p{font:1em x}").1 == "p{font:1em x}"
 }
 
 test "alphabets and fonts get the name in front, but not classes and texts" {
-    let names = named("@counter-style abc{system:fixed}@font-face{font-family:big;src:url(a)}")
+    let names = named("@counter-style abc{system:fixed}@font-face{font-family:big;src:url(a)}")?
     assert renamed(".abc{content:counter(n, abc) \"abc\";font:1em big}", names, "a-b", false) == ".abc{content:counter(n, a-b-abc) \"abc\";font:1em a-b-big}"
+}
+
+test "a font has the same name where it is made and where it is used, and its file keeps its own" {
+    for (rules, used, made, shown) in [
+        ("@font-face{font-family:'Demo';src:url(demo.woff2)}", "p{font-family:Demo}", "font-family:'x-y-Demo';src:url(demo.woff2)", "p{font-family:x-y-Demo}")
+        ("@font-face{font-family:Demo;src:url(Demo.woff2)}", "p{font:1em \"Demo\",serif}", "font-family:x-y-Demo;src:url(Demo.woff2)", "p{font:1em \"x-y-Demo\",serif}")
+        ("@font-face{font-family:\"My Font\";src:url(\"My Font\")}", "p{font-family:\"My Font\"}", "font-family:\"x-y-My Font\";src:url(\"My Font\")", "p{font-family:\"x-y-My Font\"}")
+        // A font that is called like a tag, a property or a word.
+        ("@font-face{font-family:b;src:url(a)}", "b{b:b;content:\"b\"}a:b{font-family:b}", "font-family:x-y-b;", "b{b:b;content:\"b\"}a:b{font-family:x-y-b}")
+        ("/* b */@counter-style b{system:fixed}", "p{content:counter(n,b)}", "@counter-style x-y-b{", "p{content:counter(n,x-y-b)}")
+    ] {
+        let names = named(rules)?
+        assert renamed(rules, names, "x-y", false).contains(made)
+        assert renamed(used, names, "x-y", false) == shown
+    }
+    let names = named("@font-face{font-family:Demo;src:url(a)}")?
+    assert renamed("<p title=\"Demo\" style=\"font-family:'Demo';--a:1\">Demo</p>", names, "x-y", true) == "<p title=\"Demo\" style=\"font-family:'x-y-Demo';--a:1\">Demo</p>"
+}
+
+test "a font can come in several weights, but needs quotes around two words" {
+    assert named("@font-face{font-family:Demo;font-weight:400}@font-face{font-family:'Demo';font-weight:700}")?.get("Demo")? == 1
+    let why = ""
+    try { let _ = named("@font-face{font-family:My Font;src:url(a)}")? } catch { Broken { why: w } => { why = w } }
+    assert why.contains("quotes")
+}
+
+test "nothing in an element can look from the root of the page" {
+    provide { std.tasks.PoolTasks, Web } {
+        assert whats_wrong({ p => p.fit(".a", 9, 9) }, "long-cat").contains(":root")
+        assert whats_wrong({ p => p.stops("tab", 2) }, "long-cat") != ""
+        assert whats_wrong({ p => p.css("/* :root */p::after{content:\":root\"}") }, "long-cat") == ""
+    }
 }

@@ -14,7 +14,9 @@ const OUTSIDE: [str; 3] = ["@property", "@counter-style", "@font-face"]
 /// piece. It has a slot that isn't there, or a page could show it as text. What they name belongs to the whole document
 /// then, so each name gets that of the element in front: `--sky` in a `web-gpt` is `--web-gpt-sky`. One in an `@media` or the
 /// like stays inside.
-pub fn Page.component(mut p: Page, selector: str, own: str, inside: (mut Page) -> ()) {
+///
+/// Only a whole page can have one: a picture is XML, and in there browsers don't build it.
+pub fn Page.component(mut p: Page, selector: str, own: str, inside: (mut Page) -> ()) needs { Root } {
     let (name, open) = start(selector, "")
     if !name.contains("-") { p.wrong = "`$name` can't be a custom element: its name needs a hyphen"; return }
     let outside = p.css.clone()
@@ -40,8 +42,9 @@ fn guest(p: Page, moves: str) -> str fails { Broken } {
 
 fn walled(name: str, open: str, own: str, css: str, body: str) -> str fails { Broken } {
     if body.contains("<template shadowrootmode") { fail Broken { why: "`$name` can't have another component in it" } }
+    if looks_from_root(css) { fail Broken { why: "`$name` has a rule that looks from the root of the page, `:root`, and nothing in an element can see that. `:host` is the element itself" } }
     let (names, rules) = apart(css)
-    let own_names = named(names)
+    let own_names = named(names)?
     for (x, times) in own_names.entries() { if times > 1 { fail Broken { why: "`$name` names `$x` twice, and one would change the other" } } }
     let registered = if names == "" { "" } else { "<style slot=-nowhere>${renamed(names, own_names, name, false)}</style>" }
     "$open<template shadowrootmode=open><style>\n${renamed(rules, own_names, name, false)}</style>${renamed(body, own_names, name, true)}</template>$registered$own</$name>"
@@ -101,10 +104,11 @@ fn name_at(css: str, from: u64) -> str {
     css[from..to].clone()
 }
 
-/// What these rules name: numbers, alphabets and fonts.
-fn named(rules: str) -> Map<str, u64> {
+/// What these rules name: numbers, alphabets and fonts, and how often. The rules for one font in several weights name it
+/// once.
+fn named(rules: str) -> Map<str, u64> fails { Broken } {
     let out: Map<str, u64> = Map.new()
-    for key in ["@property", "@counter-style", "font-family:"] {
+    for key in ["@property", "@counter-style"] {
         let pieces = rules.split(key)
         for i in 1..pieces.len() {
             let at: u64 = 0
@@ -113,7 +117,25 @@ fn named(rules: str) -> Map<str, u64> {
             out.insert(x.clone(), (out.get(x) ?? 0) + 1)
         }
     }
+    let fonts = rules.split("font-family:")
+    for i in 1..fonts.len() {
+        let x = fonts[i].split(";")[0].split("}")[0].trim().clone()
+        let bare = unquoted(x)
+        if bare == x && name_at(x, 0) != x { fail Broken { why: "the font `$x` needs quotes around its name" } }
+        out.insert(bare, 1)
+    }
     out
+}
+
+/// `"Demo"` is `Demo`.
+fn unquoted(x: str) -> str { if x.len() > 1 && (x.byte(0) == '"' || x.byte(0) == '\'') { x[1..x.len() - 1].clone() } else { x.clone() } }
+
+/// Where a font or an alphabet is meant by its name. Anywhere else the same word is something else, like a tag.
+fn means_one(before: str) -> bool {
+    let what = before.trim()
+    if what == "@counter-style" || what.starts_with("--") { return true }
+    for x in ["font", "font-family", "content", "list-style", "list-style-type", "system", "fallback"] { if what == x { return true } }
+    false
 }
 
 /// The same with `tag` in front of those names. In HTML only within tags, as the rest is text to read.
@@ -122,21 +144,65 @@ fn renamed(text: str, names: Map<str, u64>, tag: str, html: bool) -> str {
     let at: u64 = 0
     let from: u64 = 0
     let within = !html
+    // What stands before the colon, or is a rule's name so far.
+    let (since, what) = (0u64, "")
     while at < text.len() {
         let c = text.byte(at)
         if html && c == '<' { within = true } else if html && c == '>' { within = false }
+        if within && html && text[at..text.len()].starts_with(" style=\"") {
+            // What is in there is a style sheet too.
+            let start = at + 8
+            let end = start
+            while end < text.len() && text.byte(end) != '"' { end += 1 }
+            out.push(text[from..start])
+            out.push(renamed(text[start..end], names, tag, false))
+            at = end
+            from = end
+            continue
+        }
+        if !html {
+            if c == '{' || c == '}' || c == ';' { since = at + 1; what = "" } else if c == ':' && what == "" { what = text[since..at].trim().clone() }
+        }
         if within && in_name(c) {
             let name = name_at(text, at)
+            let to = at + name.len()
+            // An address has no names in it.
+            if !html && name == "url" && to + 1 < text.len() && text.byte(to) == '(' && text.byte(to + 1) != '"' && text.byte(to + 1) != '\'' {
+                at = to
+                while at < text.len() && text.byte(at) != ')' { at += 1 }
+                continue
+            }
             // `.letters` and `#letters` are something else.
             let other = at > 0 && (text.byte(at - 1) == '.' || text.byte(at - 1) == '#')
-            if !other && (!html || name.starts_with("--")) && names.contains(name) {
+            let ours = names.contains(name) && if name.starts_with("--") { !other } else { !html && !other && means_one(if what == "" { text[since..at].clone() } else { what.clone() }) }
+            if ours {
                 out.push(text[from..at])
                 out.push(if name.starts_with("--") { "--$tag-${name[2..name.len()]}" } else { "$tag-$name" })
-                from = at + name.len()
+                from = to
             }
-            at += name.len()
-        } else { at = if html { at + 1 } else { past(text, at) } }
+            at = to
+        } else if html { at += 1 } else {
+            let to = past(text, at)
+            if (c == '"' || c == '\'') && (what == "font" || what == "font-family") && names.contains(unquoted(text[at..to].clone())) {
+                out.push(text[from..at + 1])
+                out.push("$tag-")
+                from = at + 1
+            }
+            // A comment before a rule isn't part of it.
+            if c == '/' && to > at + 1 && text[since..at].trim() == "" { since = to }
+            at = to
+        }
     }
     out.push(text[from..text.len()])
     out
+}
+
+/// Whether a style sheet looks from the root of the page, which nothing behind a wall can see.
+fn looks_from_root(css: str) -> bool {
+    let at: u64 = 0
+    while at < css.len() {
+        if css.byte(at) == ':' && css[at..css.len()].starts_with(":root") && (at + 5 == css.len() || !in_name(css.byte(at + 5))) { return true }
+        at = past(css, at)
+    }
+    false
 }
