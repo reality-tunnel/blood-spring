@@ -27,12 +27,7 @@ const SPELLED_UNITS: u64 = 20000
 /// 27 * 27 * 27, which stays below the 32,768 pixels that some browsers can count, on any screen.
 const GAP_WIDE: u64 = 19683
 
-fn two(mut b: Vec<u8>, x: u64) {
-    assert x < 65536
-    b.push((x / 256 % 256).to_u8())
-    b.push((x % 256).to_u8())
-}
-fn four(mut b: Vec<u8>, x: u64) { two(mut b, x / 65536 % 65536); two(mut b, x % 65536) }
+fn two(mut b: Vec<u8>, x: u64) { assert x < 65536; sfnt.two(mut b, x.to_i64()) }
 fn words(mut b: Vec<u8>, xs: [u64]) { for x in xs { two(mut b, x) } }
 
 fn placed(place: u64, letter: u64) -> u64 { PLACED + 26 * place + letter }
@@ -88,16 +83,6 @@ fn wide(glyph: u64) -> u64 {
 
 /// Glyphs `from` to `to`, as OpenType lists them.
 fn coverage(from: u64, to: u64) -> Vec<u8> { let b: Vec<u8> = []; words(mut b, [2, 1, from, to, 0]); b }
-
-/// A lookup with its subtables behind it.
-fn lookup(kind: u64, tables: Vec<Vec<u8>>) -> Vec<u8> {
-    let b: Vec<u8> = []
-    words(mut b, [kind, 0, tables.len()])
-    let at = 6 + 2 * tables.len()
-    for t in tables { two(mut b, at); at += t.len() }
-    for t in tables { for x in t { b.push(x) } }
-    b
-}
 
 /// A typed letter after a glyph from `from` to `to` goes through lookup `then`. Without `from`, any does.
 fn after(from: u64, to: u64, then: u64) -> Vec<u8> {
@@ -155,7 +140,7 @@ fn becoming(from: [u64], into: [Vec<u64>]) -> Vec<u8> {
 
 /// The first letter becomes the glyph for this beginning, and that and the next letter become the next, as far as
 /// the list goes. If letters are left then, the word isn't on it, and it is taken apart again from the end.
-fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) {
+fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) fails { page.Broken } {
     let out: Vec<Vec<u8>> = []
     let used: Vec<u64> = []
     let deep: Vec<Vec<u64>> = [[i for i in 0..l.starts.len() if l.starts[i].deep == d] for d in 1..LONGEST + 1]
@@ -163,11 +148,11 @@ fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) {
     words(mut any, [2, 3, TYPED, TYPED + 25, 0, ENDED, ENDED, 26, LISTED, LISTED + l.starts.len() - 1, 27])
     let letters = coverage(TYPED, TYPED + 25)
     used.push(first)
-    out.push(lookup(6, [within(any, letters.clone(), [], .None), within([], letters.clone(), [], .Some(first + 1))]))
+    out.push(sfnt.lookup(6, [within(any, letters.clone(), [], .None), within([], letters.clone(), [], .Some(first + 1))])?)
     // By letter, as a coverage has to be in order.
     let single: Vec<(u64, u64)> = []
     for letter in 0..26u64 { for i in deep[0] { if l.starts[i].letter == letter { single.push((TYPED + letter, LISTED + i)) } } }
-    out.push(lookup(2, [becoming([x.0 for x in single], [[x.1] for x in single])]))
+    out.push(sfnt.lookup(2, [becoming([x.0 for x in single], [[x.1] for x in single])])?)
     for d in 1..LONGEST {
         let parents = [i for i in deep[d - 1] if l.has_more(i)]
         if parents.is_empty() { continue }
@@ -187,15 +172,15 @@ fn List.lookups(l: List, first: u64) -> (Vec<Vec<u8>>, Vec<u64>) {
         for x in coverage_of([LISTED + p for p in parents]) { b.push(x) }
         for s in sets { for x in s { b.push(x) } }
         used.push(first + out.len())
-        out.push(lookup(4, [b]))
+        out.push(sfnt.lookup(4, [b])?)
     }
     for d in 0..LONGEST {
         let here = deep[LONGEST - 1 - d].clone()
         if here.is_empty() { continue }
         let glyphs: Vec<u64> = [LISTED + i for i in here]
         used.push(first + out.len())
-        out.push(lookup(6, [within([], coverage_of(glyphs), letters.clone(), .Some(first + out.len() + 1))]))
-        out.push(lookup(2, [becoming(glyphs, [if l.starts[i].before == 0 { [TYPED + l.starts[i].letter] } else { [LISTED + l.starts[i].before - 1, TYPED + l.starts[i].letter] } for i in here])]))
+        out.push(sfnt.lookup(6, [within([], coverage_of(glyphs), letters.clone(), .Some(first + out.len() + 1))])?)
+        out.push(sfnt.lookup(2, [becoming(glyphs, [if l.starts[i].before == 0 { [TYPED + l.starts[i].letter] } else { [LISTED + l.starts[i].before - 1, TYPED + l.starts[i].letter] } for i in here])])?)
     }
     (out, used)
 }
@@ -207,51 +192,38 @@ fn List.has_more(l: List, i: u64) -> bool {
 
 /// First what is on the list. Then what makes each other letter know its place: it looks at the one before. And
 /// then the far places get their gaps.
-fn List.substitutions(l: List) -> Vec<u8> {
-    let (lookups, used) = l.lookups(0)
+fn List.substitutions(l: List) -> Vec<u8> fails { page.Broken } {
+    let (lookups, used) = l.lookups(0)?
     let n = lookups.len()
     let chain: Vec<Vec<u8>> = [after(placed(k - 1, 0), placed(k - 1, 25), n + k + 1) for k in 1..LETTERS]
     chain.push(after(placed(LETTERS - 1, 0), ENDED, n + LETTERS + 1))
     chain.push(after(0, 0, n + 1))
     for k in [0u64, LETTERS + 2, LETTERS + 3] { used.push(n + k) }
-    lookups.push(lookup(6, chain))
+    lookups.push(sfnt.lookup(6, chain)?)
     for k in 0..LETTERS {
         let b: Vec<u8> = []
         words(mut b, [1, 6, placed(k, 0) - TYPED])
         for x in coverage(TYPED, TYPED + 25) { b.push(x) }
-        lookups.push(lookup(1, [b]))
+        lookups.push(sfnt.lookup(1, [b])?)
     }
     let end: Vec<u8> = []
     words(mut end, [2, 6 + 52, 26])
     for _ in 0..26u64 { two(mut end, ENDED) }
     for x in coverage(TYPED, TYPED + 25) { end.push(x) }
-    lookups.push(lookup(1, [end]))
+    lookups.push(sfnt.lookup(1, [end])?)
     // Letter n at the fourth place is n gaps wide, and at the fifth n times 27.
     let far: Vec<Vec<u64>> = [[if i < 26 { GAP } else { BIG } for _ in 0..i % 26 + 1] for i in 0..52u64]
-    lookups.push(lookup(2, [spread(placed(3, 0), far)]))
-    lookups.push(lookup(2, [spread(BIG, [[GAP for _ in 0..27u64]])]))
-    let b: Vec<u8> = []
-    // Version, then where the scripts, the features and the lookups are. Both scripts have the same one.
-    words(mut b, [1, 0, 10, 36, 48 + 2 * used.len()])
-    two(mut b, 2)
-    for tag in [0x44464C54u64, 0x6C61746E] { four(mut b, tag); two(mut b, 14) }
-    words(mut b, [4, 0, 0, 65535, 1, 0])
-    two(mut b, 1)
-    four(mut b, 0x63636D70)
-    words(mut b, [8, 0, used.len()])
-    words(mut b, used)
-    two(mut b, lookups.len())
-    let from = 2 + 2 * lookups.len()
-    for l in lookups { two(mut b, from); from += l.len() }
-    for l in lookups { for x in l { b.push(x) } }
-    b
+    lookups.push(sfnt.lookup(2, [spread(placed(3, 0), far)])?)
+    lookups.push(sfnt.lookup(2, [spread(BIG, [[GAP for _ in 0..27u64]])])?)
+    // `ccmp`, which is always on.
+    sfnt.exchanges(0x63636D70, used, lookups)?
 }
 
 /// Small and large letters are the same, and any other plain sign ends the word.
 fn signs() -> Vec<u8> {
     let b: Vec<u8> = []
     words(mut b, [0, 1, 3, 1])
-    four(mut b, 12)
+    sfnt.four(mut b, 12)
     // Format 4: a list of ranges. Those that end a word all go to one glyph, so each stands alone.
     let ranges: Vec<(u64, u64, u64)> = []
     for c in 32..127u64 {
@@ -272,14 +244,8 @@ fn signs() -> Vec<u8> {
     b
 }
 
-fn sum(b: [u8]) -> u64 {
-    let out: u64 = 0
-    for i in 0..b.len() { out = (out + (b[i].to_u64() << (24 - 8 * (i % 4)))) % 4294967296 }
-    out
-}
-
 /// The whole font, as the bytes of a TrueType file.
-pub fn List.font(l: List) -> Vec<u8> {
+pub fn List.font(l: List) -> Vec<u8> fails { page.Broken } {
     let count = LISTED + l.starts.len()
     let head: Vec<u8> = []
     words(mut head, [1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 3, UNITS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 8, 2, 0, 0])
@@ -306,27 +272,8 @@ pub fn List.font(l: List) -> Vec<u8> {
     for id in [1u64, 2, 4, 6] { words(mut name, [3, 1, 0x409, id, 8, 0]) }
     words(mut name, [0x57, 0x6F, 0x72, 0x64])
     // By name, as a font has them.
-    let tables: Vec<(u64, Vec<u8>)> = [(0x47535542, l.substitutions()), (0x4F532F32, os2), (0x636D6170, signs()), (0x676C7966, glyf), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)]
-    let out: Vec<u8> = []
-    words(mut out, [1, 0, tables.len(), 128, 3, tables.len() * 16 - 128])
-    let at = 12 + 16 * tables.len()
-    let header: u64 = 0
-    for (tag, t) in tables {
-        four(mut out, tag)
-        four(mut out, sum(t))
-        four(mut out, at)
-        four(mut out, t.len())
-        if tag == 0x68656164 { header = at }
-        at += (t.len() + 3) / 4 * 4
-    }
-    for (_, t) in tables {
-        for x in t { out.push(x) }
-        while out.len() % 4 != 0 { out.push(0) }
-    }
-    let check: Vec<u8> = []
-    four(mut check, (4294967296 + 0xB1B0AFBA - sum(out)) % 4294967296)
-    for i in 0..4u64 { out[header + 8 + i] = check[i] }
-    out
+    let tables: Vec<(u64, Vec<u8>)> = [(0x47535542, l.substitutions()?), (0x4F532F32, os2), (0x636D6170, signs()), (0x676C7966, glyf), (0x68656164, head), (0x68686561, hhea), (0x686D7478, hmtx), (0x6C6F6361, loca), (0x6D617870, maxp), (0x6E616D65, name), (0x706F7374, post)]
+    sfnt.file(tables)
 }
 
 /// How wide the line is that the text stands in. What the text leaves of it is what gets measured.
@@ -348,8 +295,8 @@ const LINE: u64 = 3_600_000
 ///
 /// Where a page is zoomed by something other than 2, 4 or a half, the width of a very wide text is rounded. Then
 /// words on the list and up to four letters are right, and the fifth letter of another can spoil it.
-pub fn List.rules(l: List) -> str {
-    let out = "@font-face{font-family:wordfont;src:url(data:font/ttf;base64,${std.enc.base64_str(l.font(), .Standard)})}\n"
+pub fn List.rules(l: List) -> str fails { page.Broken } {
+    let out = "${sfnt.face("wordfont", l.font()?)}\n"
     for name in ["full", "wide"] { out.push("@property --$name{syntax:\"<length>\";inherits:true;initial-value:0px}\n") }
     // What is only used where it is measured stays there. If it were handed on, all below would be worked out again.
     for name in ["thousand", "hi", "lo"] { out.push("@property --$name{syntax:\"<length>\";inherits:false;initial-value:0px}\n") }

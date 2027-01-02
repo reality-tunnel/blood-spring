@@ -39,7 +39,7 @@ test "no two widths are closer than a pixel, for all words that the page knows" 
     let all: Map<str, bool> = Map.new()
     for w in l.words { for n in 1..w.len() + 1 { all.insert(w[0..n].clone(), true) } }
     assert all.len() == l.starts.len()
-    let bytes = l.font()
+    let bytes = l.font()?
     let face = text.font.Face.from_bytes(bytes)?
     let last: u64 = 4 * BEFORE
     for i in 0..l.starts.len() {
@@ -52,7 +52,7 @@ test "no two widths are closer than a pixel, for all words that the page knows" 
 }
 
 test "a word that isn't on the list is spelled by its width, and it fits in the line" {
-    let bytes = some().font()
+    let bytes = some().font()?
     let face = text.font.Face.from_bytes(bytes)?
     for (word, units) in [("a", 1u64), ("z", 26), ("aa", 28), ("dog", 4 + 15 * 27 + 7 * 729), ("zzzzz", 27 * 27 * 27 * 27 * 27 - 1)] {
         let sum: u64 = 0
@@ -62,7 +62,7 @@ test "a word that isn't on the list is spelled by its width, and it fits in the 
 }
 
 test "another program finds the font in order, and the signs in it" {
-    let bytes = some().font()
+    let bytes = some().font()?
     text.font.verify_checksums(bytes)?
     let face = text.font.Face.from_bytes(bytes)?
     assert face.glyph_count().to_u64() == LISTED + some().starts.len()

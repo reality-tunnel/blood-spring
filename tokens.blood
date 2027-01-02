@@ -107,28 +107,14 @@ pub fn Tokens.font(t: Tokens, shows: Shows) -> Vec<u8> fails { page.Broken } {
         let one: Vec<u8> = []
         let (a, b) = t.pairs[i]
         // One pair: where the list of firsts and of its seconds are, the two glyphs, and the one they become.
-        words(mut one, [1, 8, 1, 14, 1, 1, (a + 1).to_i64(), 1, 4, (PLAIN + i + 1).to_i64(), 2, (b + 1).to_i64()])
-        rules.push(lookup(4, [one])?)
+        sfnt.words(mut one, [1, 8, 1, 14, 1, 1, (a + 1).to_i64(), 1, 4, (PLAIN + i + 1).to_i64(), 2, (b + 1).to_i64()])
+        rules.push(sfnt.lookup(4, [one])?)
     }
-    let n = rules.len()
-    let b: Vec<u8> = []
-    words(mut b, [1, 0, 10, 36, (48 + 2 * n).to_i64()])
-    two(mut b, 2)
-    for tag in [0x44464C54u64, 0x6C61746E] { four(mut b, tag); two(mut b, 14) }
-    words(mut b, [4, 0, 0, 65535, 1, 0])
-    two(mut b, 1)
-    four(mut b, 0x6C696761)
-    words(mut b, [8, 0, n.to_i64()])
-    for i in 0..n { two(mut b, i.to_i64()) }
-    two(mut b, n.to_i64())
-    let at = 2 + 2 * n
-    for r in rules { if at > 65535 { fail page.Broken { why: "these are too many tokens for one font" } }; two(mut b, at.to_i64()); at += r.len() }
-    for r in rules { adds(mut b, r) }
-    finished(g, bases, layers, BOXES, [(0x47535542, b)], -2 * PIXEL)?
+    finished(g, bases, layers, BOXES, [(0x47535542, sfnt.exchanges(LIGATURES, [i for i in 0..rules.len()], rules)?)], -2 * PIXEL)?
 }
 
 /// A font that shows tokens, and a class of the same name for the text that has it.
 pub fn page.Page.tokens(mut p: page.Page, name: str, t: Tokens, shows: Shows) {
     let bytes = t.font(shows) catch { page.Broken { why } => { p.wrong = why; return } }
-    p.css("@font-face{font-family:\"$name\";src:url(data:font/ttf;base64,${std.enc.base64_str(bytes, .Standard)})}.$name{font-family:\"$name\",ui-monospace,monospace}")
+    p.css(wears(name, bytes))
 }

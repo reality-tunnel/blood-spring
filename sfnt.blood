@@ -1,0 +1,85 @@
+/// The parts that every font file has: how it writes its numbers, its tables in order with their sums, and the rules with
+/// which a browser exchanges glyphs for others. What is in the glyphs is up to drawn.blood, tokens.blood and wordfont.blood.
+namespace sfnt
+
+/// Negative ones wrap around, as the file has them.
+pub fn two(mut b: Vec<u8>, x: i64) {
+    let y = ((x % 65536 + 65536) % 65536).to_u64()
+    b.push((y / 256).to_u8())
+    b.push((y % 256).to_u8())
+}
+pub fn four(mut b: Vec<u8>, x: u64) { two(mut b, (x / 65536 % 65536).to_i64()); two(mut b, (x % 65536).to_i64()) }
+pub fn words(mut b: Vec<u8>, xs: [i64]) { for x in xs { two(mut b, x) } }
+pub fn adds(mut b: Vec<u8>, more: [u8]) { for x in more { b.push(x) } }
+
+/// A lookup with its subtables behind it.
+pub fn lookup(kind: i64, tables: [Vec<u8>]) -> Vec<u8> fails { page.Broken } {
+    let b: Vec<u8> = []
+    words(mut b, [kind, 0, tables.len().to_i64()])
+    listed(mut b, tables, 6)?
+    b
+}
+
+/// Where each of them begins, and then all of them. The first is `from` bytes in, without the list itself.
+fn listed(mut b: Vec<u8>, tables: [Vec<u8>], from: u64) fails { page.Broken } {
+    let at = from + 2 * tables.len()
+    for t in tables {
+        if at > 65535 { fail page.Broken { why: "these are too many words for one font" } }
+        two(mut b, at.to_i64())
+        at += t.len()
+    }
+    for t in tables { adds(mut b, t) }
+}
+
+/// The table of all lookups. Those in `used` are what the feature does by itself, and the others are only for them.
+pub fn exchanges(feature: u64, used: [u64], lookups: [Vec<u8>]) -> Vec<u8> fails { page.Broken } {
+    let b: Vec<u8> = []
+    // Version, then where the scripts, the features and the lookups are. Both scripts have the same one.
+    words(mut b, [1, 0, 10, 36, (48 + 2 * used.len()).to_i64()])
+    two(mut b, 2)
+    for script in [0x44464C54u64, 0x6C61746E] { four(mut b, script); two(mut b, 14) }
+    words(mut b, [4, 0, 0, 65535, 1, 0])
+    two(mut b, 1)
+    four(mut b, feature)
+    words(mut b, [8, 0, used.len().to_i64()])
+    for u in used { two(mut b, u.to_i64()) }
+    two(mut b, lookups.len().to_i64())
+    listed(mut b, lookups, 2)?
+    b
+}
+
+pub fn sum(b: [u8]) -> u64 {
+    let out: u64 = 0
+    for i in 0..b.len() { out = (out + (b[i].to_u64() << (24 - 8 * (i % 4)))) % 4294967296 }
+    out
+}
+
+/// The tables as one file, with the sums that it is checked by. They have to be in the order of their names.
+pub fn file(tables: [(u64, Vec<u8>)]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let n = tables.len()
+    let (power, log) = (1u64, 0u64)
+    while power * 2 <= n { power *= 2; log += 1 }
+    words(mut out, [1, 0, n.to_i64(), (16 * power).to_i64(), log.to_i64(), (16 * n - 16 * power).to_i64()])
+    let at = 12 + 16 * n
+    let header: u64 = 0
+    for (tag, t) in tables {
+        four(mut out, tag)
+        four(mut out, sum(t))
+        four(mut out, at)
+        four(mut out, t.len())
+        if tag == 0x68656164 { header = at }
+        at += (t.len() + 3) / 4 * 4
+    }
+    for (_, t) in tables {
+        adds(mut out, t)
+        while out.len() % 4 != 0 { out.push(0) }
+    }
+    let check: Vec<u8> = []
+    four(mut check, (4294967296 + 0xB1B0AFBA - sum(out)) % 4294967296)
+    for i in 0..4u64 { out[header + 8 + i] = check[i] }
+    out
+}
+
+/// The rule that brings it into a page.
+pub fn face(name: str, file: [u8]) -> str { "@font-face{font-family:$name;src:url(data:font/ttf;base64,${std.enc.base64_str(file, .Standard)})}" }
