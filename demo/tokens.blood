@@ -1,0 +1,44 @@
+/// The font that reads in tokens, as a picture for a README: it types by itself, and then shows the same words as numbers.
+/// Each step is a line of its own that is there for a moment, so the browser shapes each one anew, as if somebody typed.
+namespace tokens
+
+const SAYS: str = "a custom element was seen above roswell"
+/// How long a letter takes, and how long the numbers and then the tokens stay, in milliseconds.
+const LETTER: u64 = 110
+const STAYS: u64 = 2600
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, page.Picture(960, 150) } {
+        let list = std.sys.Fs.read_text("gpt/words.txt") catch { _ => return 1 }
+        page.publish("Words are typed, and a font turns them into coloured tokens. Then it shows the number of each token.", { p => draw(mut p, list) })
+    }
+}
+
+fn draw(mut p: page.Page, list: str) {
+    let words = list.lines()
+    let all = ""
+    for i in 0..words.len() { for _ in 0..1 + 60 / (i + 3) { all.push("${words[i]} ") } }
+    // The font is in the picture, so it only draws what these words need.
+    let t = drawn.learn(all, 400).only([SAYS[0..i].clone() for i in 1..SAYS.len() + 1])
+    p.tokens("pieces", t, .Pieces)
+    p.tokens("numbers", t, .Numbers)
+    p.draws("<rect width=\"960\" height=\"150\" rx=\"14\" fill=\"#0c141b\"/>")
+    let typed = SAYS.len() * LETTER
+    let whole = (typed + 3 * STAYS).to_f64()
+    p.css("p{position:absolute;left:0;top:44px;width:960px;margin:0;text-align:center;white-space:pre;font-size:38px;line-height:62px;color:#f6efe2;visibility:hidden}")
+    for i in 1..SAYS.len() + 1 {
+        let (from, to) = ((i - 1) * LETTER, if i == SAYS.len() { typed + STAYS } else { i * LETTER })
+        line(mut p, "pieces", i, SAYS[0..i].clone(), from.to_f64() / whole, to.to_f64() / whole, whole)
+    }
+    line(mut p, "numbers", SAYS.len() + 1, SAYS.clone(), (typed + STAYS).to_f64() / whole, (typed + 2 * STAYS).to_f64() / whole, whole)
+    line(mut p, "pieces", SAYS.len() + 2, SAYS.clone(), (typed + 2 * STAYS).to_f64() / whole, 1.0, whole)
+    // Whoever wants nothing to move sees all of it.
+    p.css("@media(prefers-reduced-motion:reduce){p{animation:none!important}.s${SAYS.len() + 2}{visibility:visible}}")
+}
+
+fn line(mut p: page.Page, font: str, n: u64, text: str, from: f64, to: f64, whole: f64) {
+    let before = if from > 0.0 { "0%{visibility:hidden}" } else { "" }
+    let after = if to < 1.0 { "${gpt.moment(to, 1.0)}{visibility:hidden}" } else { "" }
+    p.css("@keyframes s$n{$before${gpt.moment(from, 1.0)}{visibility:visible}$after}.s$n{animation:s$n ${whole / 1000.0}s step-end infinite}")
+    p.put("p.$font.s$n", text)
+}

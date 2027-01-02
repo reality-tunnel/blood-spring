@@ -11,6 +11,11 @@ hero:
     blood build hero.main --opt 3 -o makehero
     ./makehero > assets/demo.new && mv assets/demo.new assets/demo.svg
 
+# A font that reads in tokens, as a picture for the README.
+tokens:
+    blood build tokens.main --opt 3 -o maketokens
+    ./maketokens > assets/tokens.new && mv assets/tokens.new assets/tokens.svg
+
 test:
     blood test
 

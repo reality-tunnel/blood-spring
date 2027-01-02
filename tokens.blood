@@ -1,0 +1,134 @@
+/// A font that reads like a GPT: in tokens, and not in letters.
+///
+/// A tokenizer learns which two pieces stand together most often, makes them one piece, and does that again and again. To read,
+/// it goes through the same list in the same order, over the whole text. That is also how a browser uses the rules of a font.
+/// So each thing it has learned is one rule here, and the browser splits whatever is typed, without a script.
+///
+///     let t = drawn.learn(text, 300)
+///     p.tokens("pieces", t, .Pieces)      each token in a box, in its own colour
+///     p.tokens("numbers", t, .Numbers)    and as its number, which is all that a GPT gets to see
+namespace drawn
+
+/// The first 95 are the space and the plain signs. Each one after that is two earlier ones together.
+/// `drawn` are those that the font has a drawing for, see `only`.
+pub struct Tokens { pub pairs: Vec<(u64, u64)>, pub texts: Vec<str>, drawn: Vec<bool> }
+
+@derive(Copy, Eq)
+pub enum Shows { Pieces, Numbers }
+
+const PLAIN: u64 = 95
+
+/// What stands together most often in these words, `many` times.
+pub fn learn(text: str, many: u64) -> Tokens {
+    let t = Tokens { drawn: [], pairs: [], texts: [std.text.from_utf8_lossy([(32 + i).to_u8()]) for i in 0..PLAIN] }
+    let often: Map<str, u64> = Map.new()
+    for w in text.split_whitespace() { often.insert(w.clone(), (often.get(w) ?? 0) + 1) }
+    let words: Vec<(Vec<u64>, u64)> = [(t.plain(w), n) for (w, n) in often.entries()]
+    for _ in 0..many {
+        let seen: Map<u64, u64> = Map.new()
+        let (best, most) = (0u64, 1u64)
+        for (w, n) in words { for i in 1..w.len() {
+            let pair = w[i - 1] * 65536 + w[i]
+            let all = (seen.get(pair) ?? 0) + n
+            seen.insert(pair, all)
+            // Of two that are as frequent it's the earlier one, or it would be another font each time.
+            if all > most || (all == most && pair < best) { best = pair; most = all }
+        } }
+        if best == 0 { break }
+        let (a, b) = (best / 65536, best % 65536)
+        let made = PLAIN + t.pairs.len()
+        t.pairs.push((a, b))
+        t.texts.push("${t.texts[a]}${t.texts[b]}")
+        words = [(joined(w, a, b, made), n) for (w, n) in words]
+    }
+    t.drawn = Vec.filled(t.texts.len(), true)
+    t
+}
+
+/// The signs of a text as numbers. Whatever isn't plain is left out.
+fn Tokens.plain(t: Tokens, text: str) -> Vec<u64> { [(c - 32).to_u64() for c in std.bytes.of_str(text) if c >= 32 && c < 127] }
+
+fn joined(all: [u64], a: u64, b: u64, made: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < all.len() {
+        if i + 1 < all.len() && all[i] == a && all[i + 1] == b { out.push(made); i += 2 } else { out.push(all[i]); i += 1 }
+    }
+    out
+}
+
+/// The tokens of a text, as the font shows them.
+pub fn Tokens.reads(t: Tokens, text: str) -> Vec<u64> {
+    let out = t.plain(text)
+    for i in 0..t.pairs.len() { out = joined(out, t.pairs[i].0, t.pairs[i].1, PLAIN + i) }
+    out
+}
+
+/// The same tokens for a picture that only shows these texts. The others have no drawing, so the font is far smaller.
+pub fn Tokens.only(t: Tokens, texts: [str]) -> Tokens {
+    let drawn = Vec.filled(t.texts.len(), false)
+    for text in texts { for n in t.reads(text) { drawn[n] = true } }
+    Tokens { pairs: t.pairs.clone(), texts: t.texts.clone(), drawn }
+}
+
+const BOXES: [(str, str); 7] = [("a", "#ffd166"), ("b", "#7fd6b0"), ("c", "#8fc7ff"), ("d", "#ff9e80"), ("e", "#c9a8ff"), ("f", "#f3a6c8"), ("g", "#1a1420")]
+
+/// Some signs side by side, with a pixel in front.
+fn line(text: str) -> Grid {
+    let signs = SIGNS.split(" ")
+    let on: Vec<Vec<bool>> = [[false] for _ in 0..9u64]
+    for c in std.bytes.of_str(text) { if c > ' ' {
+        let (grid, _) = letter(signs[(c - 33).to_u64()])
+        for y in 0..9u64 { for x in grid.on[y] { on[y].push(x) }; on[y].push(false) }
+    } }
+    Grid { on, size: PIXEL, bottom: -2 * PIXEL }
+}
+
+/// The font as the bytes of a TrueType file. Glyph `n + 1` is token `n`.
+pub fn Tokens.font(t: Tokens, shows: Shows) -> Vec<u8> fails { page.Broken } {
+    let g = Glyphs { data: [], starts: [0], wide: [], most: 1 }
+    g.add(Grid { on: [[true]], size: PIXEL, bottom: 0 }, 4 * PIXEL)
+    let lines = [line(if !t.drawn[i] { " " } else { match shows { .Pieces => t.texts[i].clone(), .Numbers => if i == 0 { " " } else { "$i" } } }) for i in 0..t.texts.len()]
+    for l in lines { g.add(l, (l.on[0].len().to_i64() + 1) * PIXEL) }
+    let bases: Vec<(i64, i64, i64)> = []
+    let layers: Vec<(i64, i64)> = []
+    for i in 1..lines.len() {
+        if !t.drawn[i] { continue }
+        let wide = lines[i].on[0].len()
+        bases.push(((i + 1).to_i64(), layers.len().to_i64(), 2))
+        // The box, without its corners.
+        layers.push((g.wide.len().to_i64(), (i * 5 % 6).to_i64()))
+        g.add(Grid { on: [[!((y == 0 || y == 10) && (x == 0 || x + 1 == wide)) for x in 0..wide] for y in 0..11u64], size: PIXEL, bottom: -3 * PIXEL }, (wide.to_i64() + 1) * PIXEL)
+        layers.push((g.wide.len().to_i64(), 6))
+        g.add(lines[i], (wide.to_i64() + 1) * PIXEL)
+    }
+    let rules: Vec<Vec<u8>> = []
+    for i in 0..t.pairs.len() {
+        let one: Vec<u8> = []
+        let (a, b) = t.pairs[i]
+        // One pair: where the list of firsts and of its seconds are, the two glyphs, and the one they become.
+        words(mut one, [1, 8, 1, 14, 1, 1, (a + 1).to_i64(), 1, 4, (PLAIN + i + 1).to_i64(), 2, (b + 1).to_i64()])
+        rules.push(lookup(4, [one])?)
+    }
+    let n = rules.len()
+    let b: Vec<u8> = []
+    words(mut b, [1, 0, 10, 36, (48 + 2 * n).to_i64()])
+    two(mut b, 2)
+    for tag in [0x44464C54u64, 0x6C61746E] { four(mut b, tag); two(mut b, 14) }
+    words(mut b, [4, 0, 0, 65535, 1, 0])
+    two(mut b, 1)
+    four(mut b, 0x6C696761)
+    words(mut b, [8, 0, n.to_i64()])
+    for i in 0..n { two(mut b, i.to_i64()) }
+    two(mut b, n.to_i64())
+    let at = 2 + 2 * n
+    for r in rules { if at > 65535 { fail page.Broken { why: "these are too many tokens for one font" } }; two(mut b, at.to_i64()); at += r.len() }
+    for r in rules { adds(mut b, r) }
+    finished(g, bases, layers, BOXES, [(0x47535542, b)], -2 * PIXEL)?
+}
+
+/// A font that shows tokens, and a class of the same name for the text that has it.
+pub fn page.Page.tokens(mut p: page.Page, name: str, t: Tokens, shows: Shows) {
+    let bytes = t.font(shows) catch { page.Broken { why } => { p.wrong = why; return } }
+    p.css("@font-face{font-family:\"$name\";src:url(data:font/ttf;base64,${std.enc.base64_str(bytes, .Standard)})}.$name{font-family:\"$name\",ui-monospace,monospace}")
+}
