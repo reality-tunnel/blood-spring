@@ -3,8 +3,7 @@
 /// https://dequeuniversity.com/rules/axe
 ///
 /// `just axe` compares them with the real axe on thousands of made-up pieces. A page that passes isn't good yet. Only what is
-/// known to be a mistake isn't in it. What a style sheet hides can't be seen
-/// here, and neither can what it writes.
+/// known to be a mistake isn't in it. What a style sheet hides can't be seen here, and neither can what it writes.
 namespace rules
 
 /// A rule that is broken, and where.

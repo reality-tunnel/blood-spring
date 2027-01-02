@@ -159,7 +159,7 @@ fn draw(m: dream.Mind, list: wordfont.List) -> (str, str) needs { std.tasks.Task
     page.write("GPT CSS: Invasion of the Web Components") { p =>
         p.icon(ICON, "icon.png")
         p.share("A CSS GPT web component, no JS. Trained on the web components spec and the Air Force's Roswell report. Whatever you put between its tags gets abducted.", "${dream.SITE}roswell.html", "${dream.SITE}share-roswell.jpg")
-        p.excuses("button-name", "the style sheet names it, with the word that it would finish")
+        p.excuses("aria-command-name", "the style sheet names it, with the word that it would finish")
         p.css(PAGE)
         p.tag("main") { p =>
             p.component("web-gpt", "<span contenteditable=plaintext-only autofocus role=textbox aria-label=\"What gets abducted: an emoji, or a word\" spellcheck=false></span>") { p =>
