@@ -434,7 +434,10 @@ pub fn List.rules(l: List) -> str fails { page.Broken } {
     for name in late { out.push("@property --late-$name{syntax:\"<number>\";inherits:true;initial-value:0}@property --heard-$name{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
     for name in ["stir", "tick", "late-tick", "busy"] { out.push("@property --$name{syntax:\"<number>\";inherits:true;initial-value:0}\n") }
     out.push(".end{--tick:calc(mod(round(calc(var(--kept-L)*4 + var(--kept-H)*7 + var(--so-far) + var(--stir)*3)),997)/10000)}\n")
-    out.push(".hearing{${page.join(late.len(), ";") { i => "--late-${late[i]}:calc(var(--${late[i]}) + var(--tick))" }};--late-tick:var(--tick);transition-property:${page.join(late.len(), ",") { i => "--late-${late[i]}" }},--late-tick;transition-duration:0s;transition-delay:.3s}\n")
+    // The clock takes half a step at once. Otherwise typing back to the last word cancels the wait
+    // and the browser thinks again on that very key. Leave room for a pause between two words.
+    let pause = ".65s"
+    out.push(".hearing{${page.join(late.len(), ";") { i => "--late-${late[i]}:calc(var(--${late[i]}) + var(--tick))" }};--late-tick:var(--tick);transition:${page.join(late.len(), ",") { i => "--late-${late[i]} 0s $pause" }},--late-tick $pause steps(1,jump-both)}\n")
     out.push(".hearing>*{--busy:min(1,calc(abs(var(--tick) - var(--late-tick))*100000))}\n")
     let inner: Vec<str> = ["stir", "tick", "late-tick", "busy", "accepted", "name", "now"]
     for n in numbers { if !inner.contains(n) { inner.push(n.clone()) } }
@@ -447,7 +450,7 @@ pub fn List.rules(l: List) -> str fails { page.Broken } {
     // A change that waits for eleven days keeps what was. Minus one isn't where it was going anyway, so it counts.
     // It is around `.in`, as Safari 26 works out `--so-far` before it looks what was kept on the same element. And it
     // isn't inherited, as all below would be worked out again with each focus: `.in` asks whether it was accepted.
-    out.push(".pick{--accepted:0;transition:--accepted 0s 1000000s}.pick:has(.accept:focus){--accepted:1;transition:--accepted 0s}.row:has(.typed:focus-within) .pick{--accepted:-1;transition:--accepted 0s}.in{--taken:0}@container style(--accepted:1){.in{--taken:1}}\n")
+    out.push(".pick{--accepted:0;transition:--accepted 0s 1000000s}.pick:has(.accept:focus){--accepted:1;transition:--accepted 0s}.typed:focus-within ~ .rest .pick{--accepted:-1;transition:--accepted 0s}.in{--taken:0}@container style(--accepted:1){.in{--taken:1}}\n")
     out
 }
 
