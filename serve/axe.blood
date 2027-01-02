@@ -3,7 +3,7 @@
 namespace press
 
 /// Of a whole page, which a piece isn't, or about what a style sheet makes of it.
-const NOT_OURS: str = "{'color-contrast':{enabled:false},region:{enabled:false},bypass:{enabled:false},'landmark-one-main':{enabled:false},'page-has-heading-one':{enabled:false},'document-title':{enabled:false},'html-has-lang':{enabled:false},'target-size':{enabled:false},'duplicate-id':{enabled:true}}"
+const NOT_OURS: str = "{'color-contrast':{enabled:false},region:{enabled:false},bypass:{enabled:false},'landmark-one-main':{enabled:false},'page-has-heading-one':{enabled:false},'document-title':{enabled:false},'html-has-lang':{enabled:false},'target-size':{enabled:false},'duplicate-id':{enabled:true},'duplicate-id-active':{enabled:true}}"
 
 /// A rule that only one of the two finds broken, how often, and the shortest pieces.
 struct Differs { times: u64, pieces: Vec<str> }
@@ -36,7 +36,8 @@ fn differs(site: str, axe: str, cases: str) -> u64 needs { Browser, std.sys.Fs, 
         let answers = said.split("\n")
         for i in at..to {
             let (piece, mine) = (lines[i].split("\t")[0].clone(), " ${lines[i].split("\t")[1]} ")
-            let theirs = " ${answers[i - at].split("\t")[0]} "
+            // axe has three rules for two of the same name, by who has it.
+            let theirs = " ${answers[i - at].split("\t")[0]} ".replace(" duplicate-id-active ", " duplicate-id ").replace(" duplicate-id-aria ", " duplicate-id ")
             // Where axe wants somebody to look, nobody is wrong.
             let unsure = " ${answers[i - at].split("\t")[1]} "
             for r in theirs.split_whitespace() {

@@ -17,8 +17,8 @@ const ARIA: [str; 14] = ["aria-checked=true", "aria-checked=maybe", "aria-expand
 /// What every element can have.
 fn common(mut d: page.Dice) -> str {
     let out = chance(mut d, 0.15, ["id=a", "id=b"])
-    out.push(chance(mut d, 0.08, ["title=\"\"", "title=T", "title=\" \""]))
-    out.push(chance(mut d, 0.12, ["aria-label=\"\"", "aria-label=L", "aria-label=\" \""]))
+    out.push(chance(mut d, 0.08, ["title=\"\"", "title=T", "title=U"]))
+    out.push(chance(mut d, 0.12, ["aria-label=\"\"", "aria-label=L", "aria-label=M"]))
     out.push(chance(mut d, 0.08, ["aria-labelledby=a", "aria-labelledby=b", "aria-labelledby=\"a b\"", "aria-labelledby=none"]))
     out.push(chance(mut d, 0.04, ["hidden", "inert", "style=display:none", "style=visibility:hidden"]))
     out.push(chance(mut d, 0.08, ["tabindex=0", "tabindex=-1", "tabindex=2"]))
@@ -39,14 +39,15 @@ fn piece(mut d: page.Dice, deep: u64, a: Around) -> str {
         2 => if a.pressed { words(mut d) } else { tag("button", "$c${chance(mut d, 0.1, ["disabled"])}", several(mut d, deep, Around { pressed: true, label: a.label })) }
         3 => if a.pressed { words(mut d) } else { tag("button", c, words(mut d)) }
         4 => if a.pressed { words(mut d) } else { tag("a", "${one(mut d, [" href=#x", " href=#x", ""])}$c", several(mut d, deep, Around { pressed: true, label: a.label })) }
-        5 => tag("h${d.pick(6) + 1}", c, words(mut d))
+        5 => tag("h${d.pick(6) + 1}", c.replace(" title=T", "").replace(" title=U", ""), words(mut d))
+        6 | 7 | 8 | 9 | 10 if a.pressed => words(mut d)
         6 => "<input$c>"
         7 => "<input type=${one(mut d, ["text", "checkbox", "radio", "hidden", "range"])}${chance(mut d, 0.3, ["placeholder=P", "value=V", "alt=A"])}$c>"
         8 => "<input type=${one(mut d, ["button", "submit", "reset", "image"])}${chance(mut d, 0.5, ["value=\"\"", "value=V", "alt=A", "alt=\"\""])}$c>"
         9 => tag("select", c, "<option>Red</option>")
         10 => tag("textarea", "$c${chance(mut d, 0.3, ["placeholder=P"])}", one(mut d, ["", "t"]))
-        11 => if a.label { words(mut d) } else { tag("label", "${chance(mut d, 0.6, ["for=a", "for=b", "for=none"])}$c", several(mut d, deep, Around { pressed: a.pressed, label: true })) }
-        12 => if a.label { words(mut d) } else { tag("label", "", "${words(mut d)}<input$c>") }
+        11 => if a.label { words(mut d) } else if d.next() < 0.6 { tag("label", " for=${one(mut d, ["a", "b", "none"])}$c", several(mut d, deep, Around { pressed: true, label: true })) } else { tag("label", c, several(mut d, deep, Around { pressed: true, label: true })) }
+        12 => if a.label || a.pressed { words(mut d) } else { tag("label", "", "${words(mut d)}${one(mut d, ["<input$c>", "<input type=checkbox$c>", "<select$c><option>Red</option></select>", "<textarea$c>t</textarea>"])}") }
         13 => tag("iframe", c, "")
         14 => tag("svg", "${chance(mut d, 0.6, ["role=img"])}$c", one(mut d, ["", "<title>T</title>", "<title></title>", "<text>x</text>"]))
         15 => tag(one(mut d, ["ul", "ol", "dl"]), c, items(mut d, deep, a))

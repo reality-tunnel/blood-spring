@@ -1,0 +1,123 @@
+/// What an element can say that it is, and what goes with that: WAI-ARIA 1.2, https://www.w3.org/TR/wai-aria-1.2/
+/// Where browsers and axe are kinder than the text, it's as they have it. The oracle found those places.
+namespace roles
+
+/// Each role: what it has to say about itself, what else it may say, and its letters. `n` needs a name, `w` is something to
+/// press or fill in, `p` can't have a name, `c` has nothing in it that somebody could press, as it's read as one thing.
+struct Role { name: str, must: str, may: str, is: str }
+
+const ALL: [Role; 72] = [
+    Role { name: "alert", must: "", may: "expanded", is: "" }
+    Role { name: "alertdialog", must: "", may: "expanded modal", is: "n" }
+    Role { name: "application", must: "", may: "activedescendant expanded", is: "n" }
+    Role { name: "article", must: "", may: "posinset setsize expanded", is: "" }
+    Role { name: "banner", must: "", may: "expanded", is: "" }
+    Role { name: "blockquote", must: "", may: "", is: "" }
+    Role { name: "button", must: "", may: "expanded pressed", is: "nwc" }
+    Role { name: "caption", must: "", may: "", is: "p" }
+    Role { name: "cell", must: "", may: "colindex colspan rowindex rowspan expanded", is: "" }
+    Role { name: "checkbox", must: "checked", may: "readonly expanded required", is: "nwc" }
+    Role { name: "code", must: "", may: "", is: "p" }
+    Role { name: "columnheader", must: "", may: "sort colindex colspan expanded readonly required rowindex rowspan selected", is: "" }
+    Role { name: "combobox", must: "expanded", may: "controls autocomplete readonly required activedescendant orientation", is: "nw" }
+    Role { name: "complementary", must: "", may: "expanded", is: "" }
+    Role { name: "contentinfo", must: "", may: "expanded", is: "" }
+    Role { name: "definition", must: "", may: "expanded", is: "" }
+    Role { name: "deletion", must: "", may: "", is: "p" }
+    Role { name: "dialog", must: "", may: "expanded modal", is: "n" }
+    Role { name: "directory", must: "", may: "expanded", is: "" }
+    Role { name: "document", must: "", may: "expanded", is: "" }
+    Role { name: "emphasis", must: "", may: "", is: "p" }
+    Role { name: "feed", must: "", may: "expanded", is: "" }
+    Role { name: "figure", must: "", may: "expanded", is: "" }
+    Role { name: "form", must: "", may: "expanded", is: "" }
+    Role { name: "generic", must: "", may: "", is: "p" }
+    Role { name: "grid", must: "", may: "level multiselectable readonly activedescendant colcount expanded rowcount", is: "w" }
+    Role { name: "gridcell", must: "", may: "readonly required selected colindex colspan expanded rowindex rowspan", is: "w" }
+    Role { name: "group", must: "", may: "activedescendant expanded", is: "" }
+    Role { name: "heading", must: "level", may: "expanded", is: "" }
+    Role { name: "img", must: "", may: "expanded", is: "nc" }
+    Role { name: "image", must: "", may: "expanded", is: "nc" }
+    Role { name: "insertion", must: "", may: "", is: "p" }
+    Role { name: "link", must: "", may: "expanded", is: "nw" }
+    Role { name: "list", must: "", may: "expanded", is: "" }
+    Role { name: "listbox", must: "", may: "multiselectable readonly required activedescendant expanded orientation", is: "nw" }
+    Role { name: "listitem", must: "", may: "level posinset setsize expanded", is: "" }
+    Role { name: "log", must: "", may: "expanded", is: "" }
+    Role { name: "main", must: "", may: "expanded", is: "" }
+    Role { name: "marquee", must: "", may: "expanded", is: "" }
+    Role { name: "math", must: "", may: "expanded", is: "c" }
+    Role { name: "menu", must: "", may: "activedescendant expanded orientation", is: "w" }
+    Role { name: "menubar", must: "", may: "activedescendant expanded orientation", is: "w" }
+    Role { name: "menuitem", must: "", may: "posinset setsize expanded", is: "nw" }
+    Role { name: "menuitemcheckbox", must: "checked", may: "expanded posinset readonly setsize", is: "nwc" }
+    Role { name: "menuitemradio", must: "checked", may: "expanded posinset readonly setsize", is: "nwc" }
+    Role { name: "meter", must: "valuenow", may: "valuemax valuemin valuetext", is: "nc" }
+    Role { name: "navigation", must: "", may: "expanded", is: "" }
+    Role { name: "none", must: "", may: "", is: "p" }
+    Role { name: "note", must: "", may: "expanded", is: "" }
+    Role { name: "option", must: "", may: "selected checked posinset setsize", is: "nwc" }
+    Role { name: "paragraph", must: "", may: "", is: "p" }
+    Role { name: "presentation", must: "", may: "", is: "p" }
+    Role { name: "progressbar", must: "", may: "expanded valuemax valuemin valuenow valuetext", is: "nc" }
+    Role { name: "radio", must: "checked", may: "posinset setsize required", is: "nwc" }
+    Role { name: "radiogroup", must: "", may: "readonly required activedescendant expanded orientation", is: "w" }
+    Role { name: "region", must: "", may: "expanded", is: "" }
+    Role { name: "row", must: "", may: "colindex rowindex activedescendant expanded level posinset selected setsize", is: "w" }
+    Role { name: "rowgroup", must: "", may: "", is: "" }
+    Role { name: "rowheader", must: "", may: "sort colindex colspan expanded readonly required rowindex rowspan selected", is: "" }
+    Role { name: "scrollbar", must: "valuenow", may: "controls orientation valuemax valuemin valuetext", is: "wc" }
+    Role { name: "search", must: "", may: "expanded", is: "" }
+    Role { name: "searchbox", must: "", may: "activedescendant autocomplete multiline placeholder readonly required", is: "nw" }
+    Role { name: "separator", must: "", may: "valuemax valuemin valuenow orientation valuetext", is: "c" }
+    Role { name: "slider", must: "valuenow", may: "valuemax valuemin orientation readonly required valuetext", is: "nwc" }
+    Role { name: "spinbutton", must: "", may: "valuemax valuemin readonly required activedescendant valuetext valuenow", is: "nw" }
+    Role { name: "status", must: "", may: "expanded", is: "" }
+    Role { name: "strong", must: "", may: "", is: "p" }
+    Role { name: "switch", must: "checked", may: "expanded readonly required", is: "nwc" }
+    Role { name: "tab", must: "", may: "posinset selected setsize expanded", is: "nwc" }
+    Role { name: "textbox", must: "", may: "activedescendant autocomplete multiline placeholder readonly required", is: "nw" }
+    Role { name: "tooltip", must: "", may: "expanded", is: "n" }
+    Role { name: "treeitem", must: "", may: "checked expanded level posinset selected setsize", is: "nw" }
+]
+
+/// What else there is, and nothing that the rules need to know of it.
+const OTHERS: str = " table tablist tabpanel term text time timer toolbar tree treegrid subscript superscript suggestion mark comment "
+
+pub fn known(role: str) -> bool { OTHERS.contains(" $role ") || find(role) is .Some(_) }
+
+fn find(role: str) -> Option<Role> {
+    for r in ALL { if r.name == role { return .Some(r.clone()) } }
+    .None
+}
+
+pub fn is(role: str, letter: str) -> bool { if find(role) is .Some(r) { r.is.contains(letter) } else { false } }
+
+/// What it still has to say about itself. `has` is what it says.
+pub fn must(role: str) -> Vec<str> { if find(role) is .Some(r) { [w.clone() for w in r.must.split_whitespace()] } else { [] } }
+
+/// What everything can say about itself.
+const ALWAYS: str = " atomic braillelabel brailleroledescription busy controls current describedby description details disabled dropeffect errormessage flowto grabbed haspopup hidden invalid keyshortcuts label labelledby live owns relevant roledescription "
+
+pub fn may(role: str, what: str) -> bool {
+    if ALWAYS.contains(" $what ") { return true }
+    if find(role) is .Some(r) { return " ${r.must} ${r.may} ".contains(" $what ") }
+    OTHERS.contains(" $role ")
+}
+
+/// Each `aria-` and what it can be: words, or a kind. `?` is true, false or nothing, `id` and `ids` name elements.
+const VALUES: [(str, str); 53] = [
+    ("activedescendant", "id"), ("atomic", "true false"), ("autocomplete", "inline list both none"), ("braillelabel", "text"), ("brailleroledescription", "text"), ("busy", "true false"), ("checked", "false mixed true undefined")
+    ("colcount", "whole"), ("colindex", "whole"), ("colspan", "whole"), ("controls", "ids"), ("current", "page step location date time true false"), ("describedby", "ids"), ("description", "text"), ("details", "ids")
+    ("disabled", "true false"), ("dropeffect", "copy execute link move none popup"), ("errormessage", "ids"), ("expanded", "true false undefined"), ("flowto", "ids"), ("grabbed", "true false undefined"), ("haspopup", "true false menu listbox tree grid dialog")
+    ("hidden", "true false undefined"), ("invalid", "grammar false spelling true"), ("keyshortcuts", "text"), ("label", "text"), ("labelledby", "ids"), ("level", "whole"), ("live", "assertive off polite"), ("modal", "true false"), ("multiline", "true false")
+    ("multiselectable", "true false"), ("orientation", "horizontal undefined vertical"), ("owns", "ids"), ("placeholder", "text"), ("posinset", "whole"), ("pressed", "false mixed true undefined"), ("readonly", "true false")
+    ("relevant", "additions all removals text"), ("required", "true false"), ("roledescription", "text"), ("rowcount", "whole"), ("rowindex", "whole"), ("rowspan", "whole"), ("selected", "true false undefined"), ("setsize", "whole")
+    ("sort", "ascending descending none other"), ("valuemax", "number"), ("valuemin", "number"), ("valuenow", "number"), ("valuetext", "text"), ("rowindextext", "text"), ("colindextext", "text")
+]
+
+/// What this `aria-` can be, or "" if there is none of that name.
+pub fn values(what: str) -> str {
+    for (name, kind) in VALUES { if name == what { return kind.clone() } }
+    ""
+}
