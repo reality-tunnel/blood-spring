@@ -130,6 +130,17 @@ fn Mind.letters_to_come(m: Mind) -> str {
     "${page.join(n, "") { t => "<i class=\"p$t\"><b>" }}<i style=\"--at:$n\"></i>${page.join(n, "") { _ => "</b></i>" }}"
 }
 
+/// `fn` is there before the GPT says anything. Its letters melt like the others, just ahead of them, into the numbers they have.
+fn Mind.given(m: Mind) -> str {
+    let out = "<em>"
+    let given = "fn"
+    for i in 0..given.len() {
+        let c = given[i..i + 1]
+        for k in 0..m.letters.len() { if m.letters[k..k + 1] == c { out.push("<b style=\"--sign:$k;--sure:0;--at:${i.to_i64() - 2}\"></b><i style=\"--at:${i.to_i64() - 1}\"></i>") } }
+    }
+    "$out </em>"
+}
+
 /// What the GPT writes runs down, letter by letter, and leaves the number that the letter is for it. The number is that of the
 /// letter before it: each `i` is inside the `b` that has just said one. Nothing may be left when the next dream begins, and the
 /// last letter is 1.3 seconds behind the first.
@@ -185,7 +196,7 @@ fn draw(m: Mind) -> (str, str) needs { std.tasks.Tasks, page.Output, page.Root }
                 }
             }
             p.tag("p.dream.bleeds") { p =>
-                p.put("em", "fn ")
+                p.html(m.given())
                 p.html(m.letters_to_come())
             }
             p.tag("form") { p =>
