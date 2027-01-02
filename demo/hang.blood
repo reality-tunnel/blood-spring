@@ -120,7 +120,7 @@ fn draw(mut p: page.Page) {
         p.tag("section.posters") { p =>
             p.put("h2", "Other demos")
             p.div(".line") { p =>
-                for (i, name, text) in [(0u64, "finish", "CSS that writes CSS"), (1, "flow", "Cover flow"), (2, "wave", "Colour on springs"), (3, "cards", "A deck of cards")] {
+                for (i, name, text) in [(0u64, "radio", "A radio mast at night and by day"), (1, "finish", "CSS that writes CSS"), (2, "trailer", "Not a video, a web page"), (3, "cards", "A deck of cards")] {
                     on_thread(mut p, "poster", 60.0 + (i * 53 % 90).to_f64(), i % 3, if i % 2 == 0 { 0.55 } else { -0.5 }, "${n(95.0 - (i * 53 % 90).to_f64() * 0.4)}px", if i % 2 == 0 { -9.0 } else { 7.0 }) { p => p.html("<a href=\"${dream.SITE}$name.html\"><img src=\"${dream.SITE}share-$name.jpg\" alt=\"$text\" width=420 height=210 loading=lazy></a>") }
                 }
             }
