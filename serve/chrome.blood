@@ -2,7 +2,7 @@
 namespace press
 
 /// A line to Chrome, and the page it is about.
-struct Tab { line: http.WsConn, next: u64, session: str, page: str, slow: u64, down: bool, wide: u64, high: u64 }
+struct Tab { line: http.WsConn, next: u64, session: str, page: str, slow: u64, down: bool, wide: u64, high: u64, since: u64 }
 
 /// Tells Chrome something and hears what it says to that.
 fn Tab.say(mut t: Tab, what: str, more: str) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
@@ -57,18 +57,58 @@ fn Tab.drags(mut t: Tab, way: [(u64, u64)]) needs { std.sys.Net, std.sys.Poll, s
 }
 
 /// The numbers that Windows once gave to the keys that write nothing.
-const KEYS: [(str, u64, str); 7] = [("Tab", 9, ""), ("Enter", 13, "\r"), (" ", 32, " "), ("ArrowLeft", 37, ""), ("ArrowUp", 38, ""), ("ArrowRight", 39, ""), ("ArrowDown", 40, "")]
+const KEYS: [(str, u64, str); 8] = [("Backspace", 8, ""), ("Tab", 9, ""), ("Enter", 13, "\r"), (" ", 32, " "), ("ArrowLeft", 37, ""), ("ArrowUp", 38, ""), ("ArrowRight", 39, ""), ("ArrowDown", 40, "")]
 
 fn Tab.key(mut t: Tab, name: str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
     for (key, number, text) in KEYS { if key == name {
         for kind in ["keyDown", "keyUp"] { t.say("Input.dispatchKeyEvent", "\"type\":\"$kind\",\"key\":${quoted(name)},\"code\":${quoted(if name == " " { "Space" } else { name })},\"windowsVirtualKeyCode\":$number${if text == "" || kind == "keyUp" { "" } else { ",\"text\":${quoted(text)}" }}")? }
         return
     } }
+    // A letter writes itself, and Shift goes with a key that has a name.
+    if name.starts_with("Shift+") {
+        for (key, number, _) in KEYS { if "Shift+$key" == name { for kind in ["keyDown", "keyUp"] { t.say("Input.dispatchKeyEvent", "\"type\":\"$kind\",\"key\":${quoted(key)},\"code\":${quoted(key)},\"modifiers\":8,\"windowsVirtualKeyCode\":$number")? }; return } }
+    }
+    if name.len() == 1 && name.byte(0) >= 'a' && name.byte(0) <= 'z' {
+        for kind in ["keyDown", "keyUp"] { t.say("Input.dispatchKeyEvent", "\"type\":\"$kind\",\"key\":\"$name\",\"code\":\"Key${std.text.ascii_upper_str(name)}\",\"windowsVirtualKeyCode\":${name.byte(0).to_u64() - 32}${if kind == "keyUp" { "" } else { ",\"text\":\"$name\"" }}")? }
+        return
+    }
     fail Wrong { why: "there is no key `$name`" }
 }
 
 fn Tab.sees(mut t: Tab) -> Vec<u8> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
     std.enc.base64_decode_vec(said(t.say("Page.captureScreenshot", "\"format\":\"jpeg\",\"quality\":92")?, "data"), .Standard) catch { _ => fail Wrong { why: "Chrome's picture can't be read" } }
+}
+
+/// Waits for something that Chrome tells by itself.
+fn Tab.hears(mut t: Tab, what: str) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    let deadline = std.sys.Clock.now() + PATIENCE
+    while true {
+        let event = t.line.next_event(deadline) catch { _ => fail Wrong { why: "Chrome never tells of $what" } }
+        if event is .Some(.Message(.Text(text))) {
+            let said = std.json.decode<std.json.Value>(text) catch { _ => fail Wrong { why: "Chrome says something strange instead of $what" } }
+            if said.get_view("method") is .Some(m) { if m.as_str() == .Some(what.clone()) { return said.get("params") catch { _ => fail Wrong { why: "Chrome says nothing about $what" } } } }
+        } else if event is .None { fail Wrong { why: "Chrome takes too long for $what" } } else if event is .Some(.Closed(_)) { fail Wrong { why: "Chrome is gone" } }
+    }
+    fail Wrong { why: "" }
+}
+
+fn Tab.records(mut t: Tab) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    let _ = t.say("Tracing.start", "\"transferMode\":\"ReturnAsStream\",\"traceConfig\":{\"recordMode\":\"recordAsMuchAsPossible\",\"includedCategories\":[\"devtools.timeline\",\"blink\",\"blink.style\",\"blink.animations\",\"cc\",\"v8\"]}")?
+    t.since = std.sys.Clock.now()
+}
+
+fn Tab.recorded(mut t: Tab) -> flame.Flame needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } fails { Wrong } {
+    let took = (std.sys.Clock.now() - t.since) / 1000
+    let _ = t.say("Tracing.end", "")?
+    let stream = said(t.hears("Tracing.tracingComplete")?, "stream")
+    let text = ""
+    while true {
+        let part = t.say("IO.read", "\"handle\":${quoted(stream)},\"size\":1000000")?
+        text.push(said(part, "data"))
+        if part.get_view("eof") is .Some(x) { if x.as_bool() == .Some(true) { break } }
+    }
+    let _ = t.say("IO.close", "\"handle\":${quoted(stream)}")?
+    flame.from_trace(text, took) catch { flame.Broken { why } => fail Wrong { why } }
 }
 
 fn keeps(move tab: Tab) -> std.sync.Mutex<Tab> { std.sync.Mutex.new(move tab) }
@@ -91,6 +131,8 @@ layer Chrome(move tab: Tab): Browser needs { std.sys.Net, std.sys.Poll, std.sys.
     fn key(name: str) fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.key(name)?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn sees() -> Vec<u8> fails { Wrong } { held.with(|mut t: Tab| -> Result<Vec<u8>, Wrong> { try { .Ok(t.sees()?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn sized(wide: u64, high: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.wide = wide; t.high = high }) }
+    fn records() fails { Wrong } { let _ = held.with(|mut t: Tab| -> Result<str, Wrong> { try { t.records()?; .Ok("") } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
+    fn recorded() -> flame.Flame fails { Wrong } { held.with(|mut t: Tab| -> Result<flame.Flame, Wrong> { try { .Ok(t.recorded()?) } catch { Wrong { why, .. } => .Err(Wrong { why }) } })? }
     fn slows(times: u64) fails { Wrong } { held.with(|mut t: Tab| -> () { t.slow = times }) }
 }
 
@@ -121,7 +163,7 @@ fn listens(mut child: std.sys.IoChild) -> str needs { std.sys.Clock } fails { Wr
 
 fn joins(url: str) -> Tab needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { Wrong } {
     let line = http.WsConn.connect(url, [], .None, http.WsDialConfig { allow_insecure: true, allow_private_ips: true, client: http.WsClientConfig { max_frame_bytes: 64_000_000, max_message_bytes: 64_000_000 } }) catch { _ => fail Wrong { why: "can't connect to $url" } }
-    let t = Tab { line: move line, next: 0, session: "", page: "", slow: 1, down: false, wide: 1280, high: 720 }
+    let t = Tab { line: move line, next: 0, session: "", page: "", slow: 1, down: false, wide: 1280, high: 720, since: 0 }
     t.takes_a_new_page() catch { Wrong { why, .. } => { let Tab { line: last, .. } = move t; last.abort(); fail Wrong { why } } }
     t
 }

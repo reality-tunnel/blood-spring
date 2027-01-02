@@ -11,6 +11,8 @@ layer Says(answers: [str], move asked: std.sync.Atomic<u64>): Browser {
     fn key(_name: str) fails { Wrong } { }
     fn sees() -> Vec<u8> fails { Wrong } { [] }
     fn sized(_wide: u64, _high: u64) fails { Wrong } { }
+    fn records() fails { Wrong } { }
+    fn recorded() -> flame.Flame fails { Wrong } { flame.Flame { calls: [flame.Call { name: "all", up: 0, took: 500 }], all: 1000, each: 1000.0 } }
     fn slows(_times: u64) fails { Wrong } { }
 }
 

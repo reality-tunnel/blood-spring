@@ -17,7 +17,10 @@ fn sends(url: str, body: str) -> std.json.Value needs { http.Client } fails { Wr
 }
 
 /// `at` is the address of a window of the driver.
-layer Safari(at: str): Browser needs { http.Client } {
+layer Safari(at: str): Browser needs { http.Client, std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let recorder: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+    let since: std.sync.Atomic<u64> = std.sync.Atomic.new(0)
+
     fn name() -> str { "Safari" }
     fn opens(url: str) fails { Wrong } {
         let _ = sends("$at/url", "{\"url\":${quoted(url)}}")?
@@ -38,8 +41,9 @@ layer Safari(at: str): Browser needs { http.Client } {
         acts(at, hand(text))?
     }
     fn key(name: str) fails { Wrong } {
-        let code = match name { "Tab" => "\u{E004}", "Enter" => "\u{E007}", "ArrowLeft" => "\u{E012}", "ArrowUp" => "\u{E013}", "ArrowRight" => "\u{E014}", "ArrowDown" => "\u{E015}", _ => name.clone() }
-        acts(at, "{\"type\":\"key\",\"id\":\"keys\",\"actions\":[{\"type\":\"keyDown\",\"value\":${quoted(code)}},{\"type\":\"keyUp\",\"value\":${quoted(code)}}]}")?
+        let shifted = name.starts_with("Shift+")
+        let code = match if shifted { name[6..name.len()].clone() } else { name.clone() } { "Tab" => "\u{E004}", "Enter" => "\u{E007}", "Backspace" => "\u{E003}", "ArrowLeft" => "\u{E012}", "ArrowUp" => "\u{E013}", "ArrowRight" => "\u{E014}", "ArrowDown" => "\u{E015}", _ => name.clone() }
+        acts(at, "{\"type\":\"key\",\"id\":\"keys\",\"actions\":[${if shifted { "{\"type\":\"keyDown\",\"value\":\"\u{E008}\"}," } else { "" }}{\"type\":\"keyDown\",\"value\":${quoted(code)}},{\"type\":\"keyUp\",\"value\":${quoted(code)}}${if shifted { ",{\"type\":\"keyUp\",\"value\":\"\u{E008}\"}" } else { "" }}]}")?
     }
     fn sees() -> Vec<u8> fails { Wrong } {
         let r = http.Client.get("$at/screenshot") catch { _ => fail Wrong { why: "Safari gives no picture" } }
@@ -48,6 +52,8 @@ layer Safari(at: str): Browser needs { http.Client } {
         std.enc.base64_decode_vec(text, .Standard) catch { _ => fail Wrong { why: "Safari's picture can't be read" } }
     }
     fn sized(wide: u64, high: u64) fails { Wrong } { let _ = sends("$at/window/rect", "{\"width\":$wide,\"height\":${high + 52}}")? }
+    fn records() fails { Wrong } { recorder.store(samples(at)?, .Relaxed); since.store(std.sys.Clock.now(), .Relaxed) }
+    fn recorded() -> flame.Flame fails { Wrong } { sampled(recorder.load(.Relaxed), since.load(.Relaxed))? }
     fn slows(_times: u64) fails { Wrong } { }
 }
 
@@ -59,11 +65,13 @@ fn moves(x: u64, y: u64) -> str { "{\"type\":\"pointerMove\",\"duration\":60,\"x
 
 fn hand(what: str) -> str { "{\"type\":\"pointer\",\"id\":\"mouse\",\"parameters\":{\"pointerType\":\"mouse\"},\"actions\":[$what]}" }
 
-/// Does something with a hand, if Safari is listening.
+/// Does something with a hand, if Safari is listening. It only looks at its rules again when something moves, and then a
+/// press can go unnoticed on a page that stands still. So a millisecond passes once the page has heard of it.
 fn acts(at: str, what: str) needs { http.Client } fails { Wrong } {
     in_front(at)?
     sends("$at/actions", "{\"actions\":[$what]}")?
     in_front(at)?
+    let _ = asks(at, calmly("moving().forEach(a=>a.currentTime+=1)"))?
 }
 
 fn in_front(at: str) needs { http.Client } fails { Wrong } {

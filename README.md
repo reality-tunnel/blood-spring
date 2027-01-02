@@ -38,6 +38,8 @@ Write demo/mine.blood with `namespace mine`, run `just page mine`, open demo/min
 Then see that it works, in real browsers and not only in your head:
   serve/checks.blood    what has to be true of each page. Add yours: open it, press, let time pass, look
   `just press 3 Chrome mine` does it three times, `just press` does all of them in Safari too
+  `just flame Safari "press .button; | wait 2000" mine.html` shows what the browser works on, as flame graphs. With two pages
+  it says if one is faster, and how sure that is
 A check never waits for real time: `passes(400)` is 400 ms on the page and none here. Break the page once on purpose, to
 see your check fail. One that only fails now and then is worse than none.
 If it says something is too hard, make the springs calmer or `within` larger. No JavaScript.

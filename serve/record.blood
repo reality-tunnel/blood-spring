@@ -1,0 +1,175 @@
+/// Records what a browser does while somebody does something, and draws it.
+///
+///     ./makepress flame DEMO OUT Chrome 6 "press .key; | key Tab; wait 1500" page.html other.html
+///
+/// What is before the `|` gets the page ready, with its clock still held. Then time passes as it does for people, and what
+/// is behind it is recorded. This is for looking and comparing, and not for a check, as it depends on the computer. So each
+/// page is opened so many times, in turns, and with two of them the library says if one is faster and how sure that is.
+namespace press
+
+/// `press SELECTOR`, `key NAME`, `type WORD` or `wait MILLISECONDS`. A selector can go into a shadow root with ` >>> `.
+fn does(step: str) needs { Browser, std.sys.Clock } fails { Wrong } {
+    let words = step.trim().split_once(" ") catch { NotFound => fail Wrong { why: "`$step` needs something behind it" } }
+    match words.before {
+        "press" => presses(words.after)?
+        "key" => Browser.key(words.after)?
+        "type" => for i in 0..words.after.len() { Browser.key(words.after[i..i + 1].clone())? }
+        "wait" => std.sys.Clock.sleep(std.time.millis(std.num.parse_i64(words.after) catch { _ => fail Wrong { why: "`${words.after}` isn't a number of milliseconds" } }))
+        _ => fail Wrong { why: "nobody knows how to ${words.before}" }
+    }
+}
+
+fn steps(all: str) -> Vec<str> { [s.trim().clone() for s in all.split(";") if s.trim() != ""] }
+
+/// Lets go of the clock, for good.
+const LIVES: str = "(()=>{const all=moving();for(const r of roots)for(const k of ['transitionrun','animationstart'])r.removeEventListener(k,holds,true);window.holds=()=>{};for(const a of all)if(a.playState=='paused')a.play()})()"
+
+/// One page while it is as it is for people, for as long as the steps take.
+fn watches(url: str, ready: str, doing: str) -> flame.Flame needs { Browser, std.sys.Clock } fails { Wrong } {
+    Browser.opens(url)?
+    for s in steps(ready) { does(s)? }
+    let _ = Browser.ask(LIVES)?
+    // What began with the clock has nothing to do with the steps.
+    std.sys.Clock.sleep(std.time.millis(600))
+    Browser.records()?
+    // Somebody has to stop it in any case.
+    let end: Result<str, Wrong> = try { for s in steps(doing) { does(s)? }; .Ok("") } catch { Wrong { why, away } => .Err(Wrong { why, away }) }
+    let f = Browser.recorded()?
+    let _ = end?
+    f
+}
+
+/// What the library says about two pages, in words. The times are of work, and not of waiting.
+fn verdict(first: str, second: str, before: [u64], after: [u64]) -> str {
+    match std.perf.stats.analyze_ns(after, before, std.perf.stats.VerdictConfig.default()) {
+        .Faster { ratio, ci_lo, ci_hi } => "$second works ${two(ratio)} times as fast as $first, and with 95% certainty between ${two(ci_lo)} and ${two(ci_hi)} times"
+        .Slower { ratio, ci_lo, ci_hi } => "$second works slower than $first: ${two(ratio)} times as fast, and with 95% certainty between ${two(ci_lo)} and ${two(ci_hi)} times"
+        .Inconclusive { ratio, reason, .. } => "nobody can say if $second is faster than $first (${two(ratio)} times): ${match reason {
+            .InsufficientSamples => "that takes at least six rounds"
+            .InvalidSamples => "one of them did nothing at all"
+            .OverlappingCi => "the difference is smaller than the spread"
+            .BelowThreshold => "it's less than 2%"
+            .Noisy => "the computer was too busy with other things"
+            .Bimodal => "the times fall into two groups, so something else changes"
+        }}"
+    }
+}
+
+fn two(x: f64) -> str { let out = ""; std.text.push_f64_trimmed(mut out, x, 2); out }
+
+/// `FOLDER OUT BROWSER ROUNDS STEPS PAGE ...`
+struct Watch { out: str, rounds: u64, ready: str, doing: str, pages: Vec<str> }
+
+fn Watch.of(args: [str]) -> Watch fails { Wrong } {
+    if args.len() < 7 { fail Wrong { why: "usage: press flame FOLDER OUT.html Chrome|Safari ROUNDS \"press .button; | wait 1000\" PAGE.html ..." } }
+    let rounds = std.num.parse_u64(args[4]) catch { _ => fail Wrong { why: "`${args[4]}` isn't a number of rounds" } }
+    if rounds == 0 { fail Wrong { why: "it takes at least one round" } }
+    let parts = args[5].split_once("|") catch { NotFound => fail Wrong { why: "`${args[5]}` needs a `|` where the recording begins" } }
+    Watch { out: args[2].clone(), rounds, ready: parts.before, doing: parts.after, pages: args[6..args.len()].to_vec() }
+}
+
+/// What came out for each page so far: all its recordings as one, and how long it worked in each, in nanoseconds.
+struct Seen { flames: Vec<flame.Flame>, times: Vec<Vec<u64>> }
+
+fn Watch.round(w: Watch, mut seen: Seen, site: str, round: u64) needs { Browser, std.sys.Clock, std.sys.Stdio } fails { Wrong } {
+    let n = w.pages.len()
+    for k in 0..n {
+        // First one way round and then the other, so that none always has the warmer computer.
+        let i = if round % 2 == 0 { k } else { n - 1 - k }
+        let f = watches("$site/${w.pages[i]}", w.ready, w.doing)?
+        seen.times[i].push((f.calls[0].took.to_f64() / f.each * 1_000_000.0).to_u64())
+        std.sys.Stdio.eprintln("${Browser.name()}, round ${round + 1}, ${w.pages[i]}: ${(f.busy() * 100.0).round().to_u64()}% busy, ${seen.times[i][round] / 1_000_000} ms of work")
+        seen.flames[i].adds(f)
+    }
+}
+
+fn Watch.draws(w: Watch, seen: Seen, browser: str) needs { std.sys.Fs, std.sys.Stdio } fails { Wrong } {
+    let says = "$browser, ${w.rounds} times each: ${w.doing.trim()}."
+    if w.pages.len() == 2 { says = "$says ${verdict(w.pages[0], w.pages[1], seen.times[0], seen.times[1])}." }
+    std.sys.Stdio.eprintln(says)
+    std.sys.Fs.write(w.out, std.bytes.of_str(flame.page([(w.pages[i].clone(), seen.flames[i].clone()) for i in 0..w.pages.len()], says))) catch { _ => fail Wrong { why: "can't write ${w.out}" } }
+}
+
+fn Watch.nothing(w: Watch) -> Seen { Seen { flames: [flame.Flame { calls: [], all: 0, each: 1.0 } for _ in w.pages], times: [[] for _ in w.pages] } }
+
+/// The process of Safari that has our page: whoever works while the page does. They don't say it themselves, and the Mac has
+/// many of them.
+fn whose(at: str) -> u64 needs { http.Client, std.sys.Process } fails { Wrong } {
+    let before = pages()?
+    let _ = asks(at, "(()=>{const t=performance.now();while(performance.now()-t<500);})()")?
+    let (who, most) = (0u64, 0.25f64)
+    for (pid, now) in pages()?.entries() { let more = now - (before.get(pid) ?? 0.0); if more > most { who = pid; most = more } }
+    if who == 0 { fail Wrong { why: "the process of Safari's page can't be found" } }
+    who
+}
+
+/// The seconds that each page on this Mac has worked so far.
+fn pages() -> Map<u64, f64> needs { std.sys.Process } fails { Wrong } {
+    let out: Map<u64, f64> = Map.new()
+    for line in says(["/bin/ps", "-axo", "pid=,time=,comm="])?.lines() {
+        let row = line.split_whitespace()
+        if row.len() < 3 || !line.contains("WebKit.WebContent") { continue }
+        let seconds = 0.0f64
+        for part in row[1].split(":") { seconds = seconds * 60.0 + (std.num.parse_f64(part) ?? 0.0) }
+        out.insert(std.num.parse_u64(row[0]) ?? 0, seconds)
+    }
+    out
+}
+
+fn says(words: [str]) -> str needs { std.sys.Process } fails { Wrong } {
+    let c = std.sys.command(words[0])
+    for w in words[1..words.len()] { c.args.push(w.clone()) }
+    let all = std.sys.Process.run_status(c) catch { _ => fail Wrong { why: "${words[0]} can't be started" } }
+    all.stdout.clone()
+}
+
+/// Where `sample` writes about this run of ours.
+fn report() -> str needs { std.sys.Process } { "/tmp/blood-spring-press-${std.sys.Process.pid()}.sample" }
+
+/// Starts to look at the page every millisecond, and comes back once it does.
+fn samples(at: str) -> u64 needs { http.Client, std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
+    let who = whose(at)?
+    let file = report()
+    for old in ["$file.txt", "$file.log"] { std.sys.Fs.remove(old) catch { _ => {} } }
+    // It tells on its way that it has begun, and a file can be read while it goes on.
+    let child = helper("/bin/sh", ["-c", "exec /usr/bin/sample $who 120 1 -mayDie -file $file.txt > $file.log 2>&1"])?
+    let pid = match child.detach() {
+        .Ok(pid) => pid
+        .Err(e) => { let std.sys.IoDetachError { child: left, .. } = e; left.abort(); fail Wrong { why: "sample doesn't go on by itself" } }
+    }
+    written("$file.log", "Sampling process")?
+    pid.to_u64()
+}
+
+/// Stops it, and reads what it has to say.
+fn sampled(pid: u64, since: u64) -> flame.Flame needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { Wrong } {
+    let file = report()
+    // It sometimes hears this and goes on, so it's told until it has stopped.
+    let deadline = std.sys.Clock.now() + PATIENCE
+    let tries: u64 = 0
+    while !(std.sys.Fs.read_text("$file.log") catch { _ => "" }).contains("Sampling completed") {
+        if std.sys.Clock.now() > deadline { let _ = says(["/bin/kill", "-KILL", "$pid"])?; fail Wrong { why: "sample doesn't stop" } }
+        if tries % 25 == 0 { let _ = says(["/bin/kill", "-INT", "$pid"])? }
+        tries += 1
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    // With much to look at it can't look every millisecond, so a look is worth what it took.
+    let took = (std.sys.Clock.now() - since).to_f64() / 1_000_000.0
+    let _ = written("$file.log", "Sample analysis")?
+    let text = written("$file.txt", "Binary Images:")?
+    let f = flame.from_sample(text) catch { flame.Broken { why } => fail Wrong { why } }
+    f.each = f.all.to_f64() / took
+    for old in ["$file.txt", "$file.log"] { std.sys.Fs.remove(old) catch { _ => {} } }
+    f
+}
+
+/// A file, once this is in it.
+fn written(path: str, sign: str) -> str needs { std.sys.Clock, std.sys.Fs } fails { Wrong } {
+    let deadline = std.sys.Clock.now() + PATIENCE
+    while std.sys.Clock.now() < deadline {
+        let text = std.sys.Fs.read_text(path) catch { _ => "" }
+        if text.contains(sign) { return text }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    fail Wrong { why: "`$sign` never comes in $path" }
+}

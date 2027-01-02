@@ -1,0 +1,260 @@
+/// Flame graphs, from what /usr/bin/sample says about Safari and what Chrome tells of itself, as a page without script.
+///
+///     ./makeflame OUT.html Before=old.sample.txt Now=new.sample.txt
+///
+/// Each bar is a function, as wide as it was at work, and below it is whom it called. All recordings have the same scale:
+/// the whole width is all of the time, and where nothing is drawn, nothing was done. A click on a bar makes it as wide as
+/// the page, and one beside it brings all back.
+namespace flame
+
+pub struct Broken { why: str }
+
+/// A function as called from `up`, which is the place of another one, or its own for the first. `took` is in parts of
+/// `Flame.all`: samples, or microseconds.
+pub struct Call { name: str, up: u64, took: u64 }
+
+/// The first call is all that was done. `each` is how many of the parts are a millisecond.
+pub struct Flame { calls: Vec<Call>, all: u64, each: f64 }
+
+/// Calls with the same name from the same place are one.
+struct Maker { calls: Vec<Call>, known: Map<str, u64> }
+
+fn Maker.new() -> Maker { Maker { calls: [Call { name: "all", up: 0, took: 0 }], known: Map.new() } }
+
+fn Maker.call(mut m: Maker, up: u64, name: str) -> u64 {
+    let key = "$up $name"
+    if m.known.contains(key) { return m.known.get(key) ?? 0 }
+    m.calls.push(Call { name: name.clone(), up, took: 0 })
+    m.known.insert(key, m.calls.len() - 1)
+    m.calls.len() - 1
+}
+
+/// `took` more for this one and for all it was called from.
+fn Maker.adds(mut m: Maker, call: u64, took: u64) {
+    let at = call
+    while true {
+        m.calls[at].took += took
+        if at == 0 { return }
+        at = m.calls[at].up
+    }
+}
+
+/// A thread that only waits for something isn't at work.
+fn waits(name: str) -> bool {
+    for w in ["mach_msg", "__CFRunLoopServiceMachPort", "kevent", "semaphore_wait", "__psynch", "__workq_kernreturn", "__ulock_wait"] { if name.contains(w) { return true } }
+    false
+}
+
+/// `WebCore::Style::Resolver::styleFor(WebCore::Element const&)  (in WebCore) + 12` is `Style::Resolver::styleFor`.
+fn short(name: str) -> str {
+    let out = name.split("  (in ")[0].trim().clone()
+    for start in ["WebCore::", "WebKit::", "WTF::", "blink::"] { if out.starts_with(start) { out = out[start.len()..out.len()].clone() } }
+    // What it was given, and for which types, says little and is long. An operator keeps its brackets.
+    for sign in ["(", "<"] { let at = out.find(sign) catch { NotFound => continue }; if at > 0 && !out.contains("operator") { out = out[0..at].clone() } }
+    out
+}
+
+/// The main thread in the report of `sample`, which looked once every `every` milliseconds.
+pub fn from_sample(report: str, every: f64 = 1.0) -> Flame fails { Broken } {
+    let m = Maker.new()
+    let all: u64 = 0
+    // For each line we are in: how far in it stands, its place, and its samples that no line below it has taken yet.
+    let open: Vec<(u64, u64, u64)> = []
+    for line in report.lines() {
+        let at: u64 = 0
+        while at < line.len() && " +!:|".contains(line[at..at + 1]) { at += 1 }
+        let to = at
+        while to < line.len() && line.byte(to) >= '0' && line.byte(to) <= '9' { to += 1 }
+        let row = to > at && to < line.len() && line.byte(to) == ' '
+        let name = if row { line[to + 1..line.len()].clone() } else { "" }
+        if !row || name.starts_with("Thread_") {
+            if all > 0 { break }
+            if row && name.contains("main-thread") { all = std.num.parse_u64(line[at..to]) ?? 0; open.push((at, 0, all)) }
+            continue
+        }
+        if all == 0 { continue }
+        let n = std.num.parse_u64(line[at..to]) ?? 0
+        while open.len() > 1 && open[open.len() - 1].0 >= at { let (_, call, left) = open.pop() ?? (0, 0, 0); m.ends(call, left) }
+        let last = open.len() - 1
+        open[last].2 -= std.num.min(n, open[last].2)
+        open.push((at, m.call(open[last].1, short(name)), n))
+    }
+    if all == 0 { fail Broken { why: "there is no main thread in this report" } }
+    // What is left of the first one is between two lines, and nobody knows what it was.
+    while open.len() > 1 { let (_, call, left) = open.pop() ?? (0, 0, 0); m.ends(call, left) }
+    Flame { calls: m.calls.clone(), all, each: 1.0 / every }
+}
+
+/// A call has this much left that is its own: work, unless it or somebody above it waits.
+fn Maker.ends(mut m: Maker, call: u64, left: u64) {
+    let at = call
+    while at > 0 { if waits(m.calls[at].name) { return }; at = m.calls[at].up }
+    m.adds(call, left)
+}
+
+/// Something that took a while, as Chrome tells it, in microseconds.
+struct Event { name: str, thread: str, from: u64, took: u64 }
+
+/// What Chrome's tracing gives: a list of events, or an object that has it as `traceEvents`. It is about the thread of a
+/// page that did the most. `over` is how long was recorded, in microseconds, or 0 for as long as there is something.
+pub fn from_trace(json: str, over: u64 = 0) -> Flame fails { Broken } {
+    let said = std.json.Value.parse(json) catch { _ => fail Broken { why: "this recording isn't JSON" } }
+    if said.get_view("traceEvents") is .Some(list) { return from_events(list, over)? }
+    from_events(said, over)?
+}
+
+fn text(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+fn number(v: std.json.Value, name: str) -> u64 { if v.get_view(name) is .Some(x) { (x.as_f64() ?? 0.0).to_u64() } else { 0 } }
+
+fn from_events(list: std.json.Value, over: u64) -> Flame fails { Broken } {
+    let pages: Map<str, u64> = Map.new()
+    let events: Vec<Event> = []
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(e) {
+            let thread = "${number(e, "pid")} ${number(e, "tid")}"
+            if text(e, "ph") == "M" && text(e, "name") == "thread_name" { if e.get_view("args") is .Some(a) { if text(a, "name") == "CrRendererMain" { pages.insert(thread.clone(), 0) } } }
+            if text(e, "ph") == "X" && number(e, "dur") > 0 { events.push(Event { name: text(e, "name"), thread, from: number(e, "ts"), took: number(e, "dur") }) }
+        }
+    }
+    // Whoever starts first is outside, and of two that start together the longer one.
+    events.sort_by(|a, b| a.from.cmp(b.from).then(b.took.cmp(a.took)))
+    for e in events { if pages.contains(e.thread) { pages.insert(e.thread.clone(), (pages.get(e.thread) ?? 0) + e.took) } }
+    let (busiest, most) = ("", 0u64)
+    for (thread, took) in pages.entries() { if took > most { busiest = thread.clone(); most = took } }
+    if most == 0 { fail Broken { why: "no page did anything in this recording" } }
+    let m = Maker.new()
+    let open: Vec<(u64, u64, u64)> = []
+    let (first, last) = (0u64, 0u64)
+    for e in events {
+        if e.thread != busiest { continue }
+        if first == 0 { first = e.from }
+        last = std.num.max(last, e.from + e.took)
+        while open.len() > 0 && open[open.len() - 1].0 <= e.from { let (_, call, left) = open.pop() ?? (0, 0, 0); m.adds(call, left) }
+        let up = if open.is_empty() { 0 } else { open[open.len() - 1].1 }
+        // Clocks are read one after the other, so an inner one can seem to end a little later than the outer one.
+        let took = if open.is_empty() { e.took } else { std.num.min(e.took, open[open.len() - 1].2) }
+        if !open.is_empty() { let k = open.len() - 1; open[k].2 -= took }
+        open.push((e.from + e.took, m.call(up, e.name), took))
+    }
+    while open.len() > 0 { let (_, call, left) = open.pop() ?? (0, 0, 0); m.adds(call, left) }
+    Flame { calls: m.calls.clone(), all: std.num.max(over, last - first), each: 1000.0 }
+}
+
+/// What kind of work it is, by its name, and the colour for that.
+const KINDS: [(str, str); 7] = [("finding rules", "#4fa3ff"), ("numbers and formulas", "#ff8a5c"), ("other styles", "#dff29a"), ("layout and text", "#7fd6b0"), ("layers and drawing", "#c9a0ff"), ("scripts", "#ffd166"), ("the rest", "#9aa0ba")]
+
+fn has(name: str, words: [str]) -> bool {
+    for w in words { if name.contains(w) { return true } }
+    false
+}
+
+fn kind(name: str) -> u64 {
+    if has(name, ["Selector", "RuleCollector", "matchHas", "CollectMatching", "collectMatching", "MatchRules"]) { return 0 }
+    if has(name, ["CustomProperty", "VariableReference", "CSSCalc", "CSSMath", "CSSParser", "CSSTokenizer", "parseCalc", "ParseStyleSheet"]) { return 1 }
+    if has(name, ["Style", "style", "Resolver"]) { return 2 }
+    if has(name, ["Layout", "layout", "Shape", "LineBreak", "Inline"]) { return 3 }
+    if has(name, ["Layer", "layer", "aint", "omposit", "CA::", "CG", "Draw", "Raster", "Commit"]) { return 4 }
+    if has(name, ["JSC::", "V8", "v8", "EvaluateScript", "FunctionCall", "llint", "ScriptController"]) { return 5 }
+    6
+}
+
+fn Flame.inner(f: Flame) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = [[] for _ in 0..f.calls.len()]
+    for i in 1..f.calls.len() { if f.calls[i].took > 0 { out[f.calls[i].up].push(i) } }
+    for i in 0..out.len() { out[i].sort_by(|a, b| f.calls[b].took.cmp(f.calls[a].took)) }
+    out
+}
+
+/// Another recording of the same, as if it had been one.
+pub fn Flame.adds(mut f: Flame, other: Flame) {
+    if f.calls.is_empty() { f.calls = other.calls.clone(); f.all = other.all; f.each = other.each; return }
+    let m = Maker { calls: f.calls.clone(), known: Map.new() }
+    for i in 1..m.calls.len() { m.known.insert("${m.calls[i].up} ${m.calls[i].name}", i) }
+    let place: Vec<u64> = [0]
+    m.calls[0].took += other.calls[0].took
+    // Whoever called comes before the called.
+    for i in 1..other.calls.len() {
+        let c = other.calls[i]
+        place.push(m.call(place[c.up], c.name))
+        m.calls[place[i]].took += c.took
+    }
+    f.calls = m.calls.clone()
+    f.all += other.all
+}
+
+/// How much of the time something was done, from 0 to 1.
+pub fn Flame.busy(f: Flame) -> f64 { f.calls[0].took.to_f64() / std.f64.max(f.all.to_f64(), 1.0) }
+
+/// A width in a style sheet.
+fn share_of(x: f64) -> str { let out = ""; std.text.push_f64_trimmed(mut out, x * 100.0, 3); "$out%" }
+
+/// 0.304 as `30.4`.
+fn percent(x: f64) -> str { let out = ""; std.text.push_f64_trimmed(mut out, x * 100.0, 1); out }
+
+/// The bars, one in the other: `wide` is the share of the one around it.
+fn Flame.bars(f: Flame, inner: Vec<Vec<u64>>, i: u64, wide: f64, mut out: str) {
+    let c = f.calls[i]
+    let share = c.took.to_f64() / f.all.to_f64()
+    let ms = (c.took.to_f64() / f.each).round().to_u64()
+    out.push("<div class=\"f k${kind(c.name)}\" tabindex=-1 style=\"width:${share_of(wide)}\" title=\"${html.escape_attr(c.name)}: ${percent(share)}% of the time, $ms ms\"><b>${html.escape_attr(c.name)}</b>")
+    // Nobody can see less than that, and there are thousands.
+    let seen = [k for k in inner[i] if f.calls[k].took.to_f64() / f.all.to_f64() >= 0.0008]
+    if !seen.is_empty() { out.push("<div>"); for k in seen { f.bars(inner, k, f.calls[k].took.to_f64() / c.took.to_f64(), mut out) }; out.push("</div>") }
+    out.push("</div>")
+}
+
+/// How long each kind of work took by itself, as shares of all the time.
+pub fn Flame.kinds(f: Flame) -> Vec<f64> {
+    let own: Vec<u64> = [c.took for c in f.calls]
+    for i in 1..f.calls.len() { let c = f.calls[i]; own[c.up] -= std.num.min(c.took, own[c.up]) }
+    // Something small in between, like taking memory, belongs to whatever needed it.
+    let of: Vec<u64> = [6]
+    for i in 1..f.calls.len() { let k = kind(f.calls[i].name); of.push(if k == 6 { of[f.calls[i].up] } else { k }) }
+    let out: Vec<f64> = [0.0 for _ in 0..KINDS.len()]
+    for i in 0..own.len() { out[of[i]] += own[i].to_f64() / f.all.to_f64() }
+    out
+}
+
+/// All of them on one page, from top to bottom.
+pub fn page(flames: [(str, Flame)], says: str = "") -> str {
+    let out = "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Flame graphs</title><style>$LOOK${join_kinds()}</style>"
+    if says != "" { out.push("<p>${html.escape_attr(says)}</p>") }
+    out.push("<table><tr><th>Share of the time<th>busy")
+    for (name, _) in KINDS { out.push("<th>$name") }
+    for (name, f) in flames { out.push("<tr><td>${html.escape_attr(name)}<td>${percent(f.busy())}%"); for x in f.kinds() { out.push("<td>${percent(x)}%") } }
+    out.push("</table>")
+    for (name, f) in flames {
+        out.push("<h2>${html.escape_attr(name)}: ${percent(f.busy())}% busy in ${(f.all.to_f64() / f.each).round().to_u64()} ms</h2><div class=all>")
+        let inner = f.inner()
+        // All begin with the same long row of calls, until the first that has a choice.
+        let i: u64 = 0
+        while inner[i].len() > 0 && f.calls[inner[i][0]].took * 100 >= f.calls[0].took * 97 { i = inner[i][0] }
+        f.bars(inner, i, f.calls[i].took.to_f64() / f.all.to_f64(), mut out)
+        out.push("</div>")
+    }
+    out
+}
+
+fn join_kinds() -> str { let out = ""; for i in 0..KINDS.len() { out.push(".k$i>b,th:nth-child(${i + 3}){background:${KINDS[i].1};color:#14161f}") }; out }
+
+/// A bar that was clicked has the focus, and so it and all around it get the whole width, and what is beside them goes.
+const LOOK: str = ":root{color-scheme:light dark}body{margin:0;padding:12px;font:14px/1.5 system-ui,sans-serif}h2{margin:26px 0 8px;font-size:16px;font-weight:600}table{border-collapse:collapse;display:block;overflow-x:auto}td,th{padding:4px 10px;text-align:right;font-weight:400;white-space:nowrap}td:first-child,th:first-child{text-align:left}td{border-top:1px solid #8884}.all{background:#8882;overflow:hidden}.f{box-sizing:border-box;flex:none;min-width:0;outline:none;cursor:zoom-in}.f>div{display:flex}.f>b{display:block;height:16px;margin:0 1px 1px 0;padding:0 4px;overflow:hidden;white-space:nowrap;font:11px/16px ui-monospace,Menlo,monospace;border-radius:2px}.f>b:hover{filter:brightness(1.15)}.f:focus,.f:has(:focus){width:100%!important}.f:has(:focus)>div>.f:not(:focus,:has(:focus)){display:none}.f:has(:focus)>b{opacity:.55}"
+
+pub fn main() -> u8 { provide { std.sys.Host } {
+    let args = std.os.args()
+    if args.len() < 2 { std.sys.Stdio.eprintln("usage: flame OUT.html NAME=RECORDING ..."); return 2 }
+    try {
+        let flames: Vec<(str, Flame)> = []
+        for i in 1..args.len() {
+            let given = args[i].split_once("=") catch { NotFound => fail Broken { why: "`${args[i]}` needs a name, like Now=new.sample.txt" } }
+            let (name, path) = (given.before, given.after)
+            let text = std.sys.Fs.read_text(path) catch { _ => fail Broken { why: "can't read $path" } }
+            let f = if text.trim().starts_with("{") || text.trim().starts_with("[") { from_trace(text)? } else { from_sample(text)? }
+            std.sys.Stdio.eprintln("$name: ${percent(f.busy())}% busy, ${f.calls.len()} calls")
+            flames.push((name, move f))
+        }
+        std.sys.Fs.write(args[0], std.bytes.of_str(page(flames))) catch { _ => fail Broken { why: "can't write ${args[0]}" } }
+        0
+    } catch { Broken { why } => { std.sys.Stdio.eprintln(why); 1 } }
+} }

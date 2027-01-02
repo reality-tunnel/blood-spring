@@ -57,3 +57,9 @@ press times="2" browser="both" check="": presser
 # What presses, and what shows the pages to it.
 presser:
     cd serve && blood build serve.main --opt 3 -o ../makeserve && blood build press.main --opt 3 -o ../makepress
+
+# What the real Chrome or Safari works on while somebody does something, as flame graphs. What is before the `|` isn't
+# recorded. With two pages it says if one is faster, and how sure that is.
+#   just flame Chrome "press .key; | wait 2000" radio.html
+flame browser steps +pages: presser
+    ./makepress flame {{justfile_directory()}}/demo flame.html {{browser}} 6 "{{steps}}" {{pages}}
