@@ -1,0 +1,45 @@
+namespace press
+
+test "what to do is said in words, and what nobody understands is refused" {
+    let w = Watch.of(["flame", "demo", "out.html", "Chrome", "6", "press .a >>> .b; | type cow; wait 20", "one.html", "two.html"])?
+    assert w.rounds == 6 && w.pages.len() == 2 && steps(w.ready) == ["press .a >>> .b"] && steps(w.doing) == ["type cow", "wait 20"]
+    for bad in [["flame", "demo", "out.html", "Chrome", "6", "wait 20", "one.html"], ["flame", "demo", "out.html", "Chrome", "0", "| wait 20", "one.html"], ["flame", "demo", "out.html", "Chrome", "many", "| wait 20", "one.html"]] {
+        let refused = try { let _ = Watch.of(bad)?; false } catch { Wrong { .. } => true }
+        assert refused
+    }
+    provide { std.sys.Clock.Test, Says(["30 40"], std.sync.Atomic.new(0)) } {
+        for bad in ["jump", "jump high", "wait long"] {
+            let refused = try { does(bad)?; false } catch { Wrong { .. } => true }
+            assert refused
+        }
+        does("press .key")?
+        does("wait 250")?
+        assert std.sys.Clock.now() == 250_000_000
+    }
+}
+
+test "a selector goes into a shadow root, and its quotes can't end the script" {
+    assert finds(".a") == "d.querySelector(\".a\")" && finds("x-y >>> [id=\"b\"]") == "d.querySelector(\"x-y\")?.shadowRoot?.querySelector(\"[id=\\\"b\\\"]\")"
+}
+
+test "nobody is called faster after too few rounds, or with too much noise" {
+    let fast = [100u64, 101, 99, 100, 100, 101, 99, 100]
+    let slow = [200u64, 201, 199, 200, 200, 201, 199, 200]
+    assert verdict("old", "new", slow, fast).contains("new works 2 times as fast as old")
+    assert verdict("old", "new", fast, slow).contains("new works slower")
+    assert verdict("old", "new", slow[0..3], fast[0..3]).contains("at least six rounds")
+    assert verdict("old", "new", fast, fast).contains("nobody can say")
+}
+
+test "several recordings are one" {
+    let one = flame.from_sample("Call graph:\n    4 Thread_1  com.apple.main-thread\n    + 4 a  (in x)\n    +   3 b  (in x)\n")?
+    let two = flame.from_sample("Call graph:\n    6 Thread_1  com.apple.main-thread\n    + 6 a  (in x)\n    +   2 c  (in x)\n    +   4 b  (in x)\n")?
+    one.adds(two)
+    let found: Vec<str> = [for_test(one, n) for n in ["a", "b", "c"]]
+    assert one.all == 10_000 && found == ["a 10000", "b 7000", "c 2000"]
+}
+
+fn for_test(f: flame.Flame, name: str) -> str {
+    for c in f.calls { if c.name == name { return "$name ${c.took}" } }
+    "$name is missing"
+}

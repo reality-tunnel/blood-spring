@@ -33,6 +33,12 @@ pub service Browser {
     fn sees() -> Vec<u8> fails { Wrong };
     /// How large the page is from the next one on.
     fn sized(wide: u64, high: u64) fails { Wrong };
+    /// Gets ready to record the page that is open, while its clock is still held: then it is easiest to find.
+    fn readies() fails { Wrong };
+    /// Begins to write down all that the page works on.
+    fn records() fails { Wrong };
+    /// Stops that, and gives what it was.
+    fn recorded() -> flame.Flame fails { Wrong };
     /// As on a computer that is so many times as slow, if the browser can do that.
     fn slows(times: u64) fails { Wrong };
 }
@@ -48,7 +54,7 @@ const THERE: str = "new Promise(r=>document.readyState=='complete'?r(1):addEvent
 /// Where the middle of something is, if somebody with a mouse could reach it. `it` is a piece of script that finds it, and
 /// `within` the frame it is in, or "".
 fn middle(it: str, within: str = "") -> (u64, u64) needs { Browser } fails { Wrong } {
-    let at = Browser.ask("(()=>{const f=${if within == "" { "null" } else { "document.querySelector(${quoted(within)})" }},d=f?f.contentDocument:document,e=$it;if(!e)return 'nobody is there';const b=f?f.getBoundingClientRect():{x:0,y:0},r=e.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2),o=d.elementFromPoint(x,y),t=document.elementFromPoint(x+b.x,y+b.y);return o&&(o==e||e.contains(o))&&(!f||t==f)?(x+b.x)+' '+(y+b.y):'something else is in front'})()")?
+    let at = Browser.ask("(()=>{const f=${if within == "" { "null" } else { "document.querySelector(${quoted(within)})" }},d=f?f.contentDocument:document,e=$it;if(!e)return 'nobody is there';const b=f?f.getBoundingClientRect():{x:0,y:0},r=e.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2),o=e.getRootNode().elementFromPoint(x,y),t=document.elementFromPoint(x+b.x,y+b.y);return o&&(o==e||e.contains(o))&&(!f||t==f)?(x+b.x)+' '+(y+b.y):'something else is in front'})()")?
     let place = at.split(" ")
     let (x, y) = (std.num.parse_u64(place[0]) ?? 0, if place.len() == 2 { std.num.parse_u64(place[1]) ?? 0 } else { 0 })
     if x == 0 || y == 0 { fail Wrong { why: "`$it` can't be pressed: $at" } }
@@ -60,14 +66,22 @@ fn presses_it(it: str, within: str = "") needs { Browser } fails { Wrong } {
     Browser.press(x, y)?
 }
 
+/// A piece of script that finds it. `some-tag >>> .inner` goes into the shadow root of the first.
+fn finds(selector: str) -> str {
+    let parts = selector.split(" >>> ")
+    let out = "d.querySelector(${quoted(parts[0])})"
+    for p in parts[1..parts.len()] { out.push("?.shadowRoot?.querySelector(${quoted(p)})") }
+    out
+}
+
 /// Presses what `selector` finds.
-fn presses(selector: str, within: str = "") needs { Browser } fails { Wrong } { presses_it("d.querySelector(${quoted(selector)})", within)? }
+fn presses(selector: str, within: str = "") needs { Browser } fails { Wrong } { presses_it(finds(selector), within)? }
 
 /// So many milliseconds pass on the page, and none here.
-fn passes(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{document.body.offsetWidth;for(const a of moving())a.currentTime+=$ms})()")? }
+fn passes(ms: u64) needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())if(ours.has(a))a.currentTime+=$ms})()")? }
 
 /// Lets everything that moves arrive. What goes on forever stays where it is.
-fn rests() needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{document.body.offsetWidth;for(const a of moving())try{a.finish()}catch{}})()")? }
+fn rests() needs { Browser } fails { Wrong } { let _ = Browser.ask("(()=>{holds();for(const a of moving())if(ours.has(a))try{a.finish()}catch{}})()")? }
 
 /// Waits until `script` comes to `want`, for as long as that takes, unless it never will.
 fn until(what: str, script: str, want: str) needs { Browser, std.sys.Clock } fails { Wrong } {
@@ -84,9 +98,10 @@ fn same(what: str, got: str, want: str) fails { Wrong } { if got != want { fail 
 
 /// Holds whatever begins to move at its start. The page hears of it with the first picture of it, and before that no time
 /// has passed for it, however long the picture took. Chrome could stop the clock from outside, but then it tells of every
-/// single thing that moves, and with a sky full of stars it does nothing else anymore. What goes by the
-/// place of something, and not by time, is left alone.
-const HOLDS: str = "(()=>{const seen=new WeakSet();window.moving=()=>document.getAnimations().filter(a=>a.timeline===document.timeline);window.holds=()=>{for(const a of moving())if(!seen.has(a)){seen.add(a);a.pause();a.currentTime=0}};for(const k of ['transitionrun','animationstart'])document.addEventListener(k,holds,true);holds()})()"
+/// single thing that moves, and with a sky full of stars it does nothing else anymore. What goes by the place of something,
+/// and not by time, is left alone. What moves in a shadow root only tells of it in there. And Safari only knows of something
+/// new that moves once somebody asks how the page looks, so that comes first.
+const HOLDS: str = "(()=>{const all=r=>[r,...[...r.querySelectorAll('*')].flatMap(e=>e.shadowRoot?all(e.shadowRoot):[])];window.ours=new WeakSet();window.roots=all(document);window.moving=()=>[...new Set(roots.flatMap(r=>r.getAnimations()))].filter(a=>a.timeline===document.timeline);window.holds=()=>{for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const a of moving())if(!ours.has(a)&&a.playState!='paused'){ours.add(a);a.pause();a.currentTime=0}};window.nudges=()=>{const all=moving().filter(a=>ours.has(a)).map(a=>[a,a.currentTime]);for(const [a,t] of all)a.currentTime=t>0?t-1:t+1;for(const r of roots)for(const e of r.children)getComputedStyle(e).opacity;document.body.offsetWidth;for(const [a,t] of all)a.currentTime=t};window.lives=()=>{const all=moving();for(const r of roots)for(const k of ['transitionrun','animationstart'])r.removeEventListener(k,holds,true);window.holds=window.nudges=()=>{};for(const a of all)if(ours.has(a))a.play()};for(const r of roots)for(const k of ['transitionrun','animationstart'])r.addEventListener(k,holds,true);holds()})()"
 
 /// The same question, asked once the page has drawn what was pressed before.
 fn calmly(script: str) -> str { "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>{holds();return ($script)})" }

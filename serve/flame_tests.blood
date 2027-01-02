@@ -1,0 +1,93 @@
+namespace flame
+
+/// Ten looks at a main thread: four times it worked out styles, twice it drew, and it waited the rest. Another thread is none
+/// of our business.
+const REPORT: str = "Analysis of sampling WebContent (pid 1) every 1 millisecond
+Call graph:
+    10 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 10 start  (in dyld) + 1  [0x1]
+    +   6 WebCore::Page::updateRendering()  (in WebCore) + 12  [0x2]
+    +   ! 3 WebCore::Style::Resolver::styleFor(WebCore::Element const&, int)  (in WebCore) + 4  [0x3]
+    +   ! : 2 WebCore::SelectorChecker::match<true>(int)  (in WebCore) + 8  [0x4]
+    +   ! 1 WebCore::Style::Resolver::styleFor(WebCore::Element const&, int)  (in WebCore) + 9  [0x5]
+    +   ! 2 WebCore::RenderLayer::paint()  (in WebCore) + 7  [0x6]
+    +   4 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x7]
+    10 Thread_2
+    + 10 WebCore::SomethingElse()  (in WebCore) + 1  [0x8]
+
+Total number in stack (recursive counted multiple, when >=5):
+"
+
+fn took(f: Flame, name: str) -> u64 {
+    for c in f.calls { if c.name == name { return c.took } }
+    0
+}
+
+test "a report of sample: what waits isn't work, and the same call from two places in a function is one" {
+    let f = from_sample(REPORT)?
+    assert f.all == 10 && took(f, "all") == 6 && took(f, "start") == 6 && took(f, "Page::updateRendering") == 6
+    assert took(f, "Style::Resolver::styleFor") == 4 && took(f, "SelectorChecker::match") == 2 && took(f, "RenderLayer::paint") == 2
+    assert took(f, "mach_msg2_trap") == 0 && took(f, "SomethingElse") == 0
+    // Two of the four were spent on rules, and two on styles themselves.
+    let k = f.kinds()
+    assert k[0] == 0.2 && k[2] == 0.2 && k[4] == 0.2
+}
+
+test "a recording of Chrome: the page that did the most, and what was in what" {
+    let f = from_trace("[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":2,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":5,\"tid\":2,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"X\",\"name\":\"Layout\",\"pid\":1,\"tid\":2,\"ts\":1200,\"dur\":300},{\"ph\":\"X\",\"name\":\"Task\",\"pid\":1,\"tid\":2,\"ts\":1000,\"dur\":600},{\"ph\":\"X\",\"name\":\"Small\",\"pid\":5,\"tid\":2,\"ts\":1000,\"dur\":9},{\"ph\":\"X\",\"name\":\"Browser\",\"pid\":1,\"tid\":9,\"ts\":1000,\"dur\":9000},{\"ph\":\"X\",\"name\":\"Task\",\"pid\":1,\"tid\":2,\"ts\":3000,\"dur\":100}]", 7000)?
+    assert f.calls.len() == 3 && took(f, "Task") == 700 && took(f, "Layout") == 300 && f.calls[0].took == 700 && f.all == 7000
+    assert f.busy() == 0.1
+}
+
+test "what can't be read is refused" {
+    for bad in ["", "no call graph"] { let why = try { from_sample(bad)?; "" } catch { Broken { why } => why }; assert why.contains("main thread") }
+    for bad in ["{", "[]", "{\"traceEvents\":[]}"] { let why = try { from_trace(bad)?; "" } catch { Broken { why } => why }; assert why != "" }
+}
+
+test "the page has no script, each bar its share of the one around it, and names can't break it" {
+    let f = from_sample(REPORT.replace("RenderLayer::paint()", "operator<\"x\">()"))?
+    let html = page([("Now & then", f)])
+    assert !html.contains("<script") && html.contains("Now &amp; then: 60% busy in 10 ms") && !html.contains("operator<")
+    // 60% of the time, and in there 4 of 6.
+    assert html.contains("style=\"width:60%\"") && html.contains("style=\"width:66.667%\"")
+}
+
+test "sleeping isn't work either" {
+    let f = from_sample("Call graph:\n    9 Thread_1  com.apple.main-thread\n    + 9 main  (in x)\n    +   7 nanosleep  (in x)\n    +   | 7 __semwait_signal  (in x)\n    +   2 works  (in x)\n")?
+    assert f.calls[0].took == 2 && f.all == 9
+}
+
+test "two recordings count by the time they took, and not by how often somebody looked" {
+    // A hundred looks in 100 ms, all at work, and fifty in 100 ms, none at work.
+    let busy = Flame { calls: [Call { name: "all", up: 0, took: 100 }, Call { name: "a", up: 0, took: 100 }], all: 100, each: 1.0 }
+    let idle = Flame { calls: [Call { name: "all", up: 0, took: 0 }], all: 50, each: 0.5 }
+    busy.adds(idle)
+    assert busy.busy() == 0.5 && busy.all.to_f64() / busy.each == 200.0
+}
+
+test "the page that did the most isn't the one with the most in each other" {
+    // 600 us with 500 of them in a second one, against 900 in one.
+    let f = from_trace("[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":2,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}},{\"ph\":\"X\",\"name\":\"Task\",\"pid\":1,\"tid\":1,\"ts\":1000,\"dur\":600},{\"ph\":\"X\",\"name\":\"Layout\",\"pid\":1,\"tid\":1,\"ts\":1050,\"dur\":500},{\"ph\":\"X\",\"name\":\"Other\",\"pid\":2,\"tid\":1,\"ts\":1000,\"dur\":900}]")?
+    assert took(f, "Other") == 900 && took(f, "Task") == 0
+}
+
+fn chrome(events: [(str, u64, u64)]) -> str {
+    let out = "[{\"ph\":\"M\",\"name\":\"thread_name\",\"pid\":1,\"tid\":1,\"args\":{\"name\":\"CrRendererMain\"}}"
+    for (name, from, took) in events { out.push(",{\"ph\":\"X\",\"name\":\"$name\",\"pid\":1,\"tid\":1,\"ts\":$from,\"dur\":$took}") }
+    "$out]"
+}
+
+test "an inner one that seems to end a little late doesn't swallow what comes after" {
+    let f = from_trace(chrome([("A", 1000, 100), ("Inner", 1050, 60), ("B", 1105, 500), ("C", 1605, 500)]))?
+    assert took(f, "A") == 100 && took(f, "Inner") == 50 && took(f, "B") == 500 && took(f, "C") == 500 && f.calls[0].took == 1100
+}
+
+test "a recording can begin at nought" {
+    let f = from_trace(chrome([("A", 0, 500), ("B", 600, 100)]))?
+    assert f.all == 700 && f.calls[0].took == 600
+}
+
+test "a report may have any letter at the start of a line" {
+    let f = from_sample(REPORT.replace("Call graph:", "— über\nCall graph:"))?
+    assert f.all == 10 && f.calls[0].took == 6
+}
