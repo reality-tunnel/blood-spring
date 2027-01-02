@@ -225,9 +225,14 @@ fn saucer(site: str) needs { Browser, std.sys.Clock } fails { Wrong } {
     agrees_so_far("a second word behind an unknown one", "the zebra")?
     for _ in 0u64..9 { Browser.key("Backspace")? }
     thinks()?
-    // Each stop of the dial, and its first three messages.
+    // Each stop of the dial, and its first three messages. The beam is redder at each: how much more red than green it has, in percent.
+    let red = "(()=>{const m=getComputedStyle(document.querySelector('web-gpt').shadowRoot.querySelector('.beam')).backgroundImage.match(/srgb ([\\d.]+) ([\\d.]+)/);return m?Math.max(0,Math.round(100+(m[1]-m[2])*100)):'?'})()"
+    let before = 0u64
     for stop in 0u64..5 {
         chooses("#s$stop", "s$stop", "seed$stop")?
+        let now = std.num.parse_u64(Browser.ask(red)?) ?? 0
+        if now <= before { fail Wrong { why: "the beam at stop $stop isn't redder: $now after $before" } }
+        before = now
         for message in 1u64..4 { agrees("stop $stop, message $message", "")?; passes(7000)? }
     }
     chooses("#s0", "s0", "seed0")?
