@@ -56,21 +56,34 @@ fn pieces(text: str, names: [str]) -> Vec<Piece> fails { std.meta.Refused } {
     out
 }
 
-/// The attribute that is open at the end of `text`, whose value begins at `opened`.
-fn attribute(text: str, opened: u64) -> str {
-    let before = text[0..opened - 1].trim()
-    if !before.ends_with("=") { return "" }
-    let words = before[0..before.len() - 1].trim().split_whitespace()
-    if words.len() == 0 { "" } else { words[words.len() - 1].clone() }
+/// Where in a piece of HTML somebody is who reads it from the start.
+@derive(Copy, Eq)
+enum At { Text, Tag, Double, Single, Comment, Style }
+
+/// The first word behind the `<` at `from`: `p`, or `/p`.
+fn tag_at(text: str, from: u64) -> str {
+    let to = from + 1
+    while to < text.len() && !among_signs(text.byte(to)) { to += 1 }
+    text[from + 1..to].clone()
 }
+
+fn among_signs(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '>' || c == '<' || c == '"' }
+
+/// The attribute whose value begins at `opened`, with its quote before that.
+fn attribute(text: str, opened: u64) -> str {
+    let words = text[0..opened - 1].trim_end()
+    let parts = words[0..words.len() - 1].trim_end().split_whitespace()
+    if parts.len() == 0 { "" } else { parts[parts.len() - 1].clone() }
+}
+
+const ADDRESSES: [str; 4] = ["href", "xlink:href", "action", "formaction"]
 
 /// Something can be filled in between tags and in double quotes, and nowhere else, or it could become a tag of its own. In
 /// some places even quotes don't keep it in: a style sheet, a page in an attribute, and the start of an address, which could
 /// make it a script.
 fn places(all: [Piece], names: [str]) fails { std.meta.Refused } {
-    let tag = false
-    let quote = false
-    let opened: u64 = 0
+    let at = At.Text
+    let (began, opened) = (0u64, 0u64)
     let text = ""
     for p in all { match p {
         .Fixed(x) => {
@@ -78,23 +91,51 @@ fn places(all: [Piece], names: [str]) fails { std.meta.Refused } {
             text.push(std.text.ascii_lower_str(x))
             for i in from..text.len() {
                 let c = text.byte(i)
-                if !tag && c == '<' { tag = true } else if tag && c == '"' { quote = !quote; opened = i + 1 } else if tag && !quote && c == '>' { tag = false }
+                match at {
+                    .Text => if c == '<' && i + 1 < text.len() && (text.byte(i + 1) == '/' || text.byte(i + 1) == '!' || (text.byte(i + 1) >= 'a' && text.byte(i + 1) <= 'z')) {
+                        began = i
+                        at = if text[i..text.len()].starts_with("<!--") { .Comment } else { .Tag }
+                    } else if c == '<' && i + 1 == text.len() { began = i; at = .Tag }
+                    .Tag => {
+                        // A quote is only one behind an `=`.
+                        if (c == '"' || c == '\'') && text[0..i].trim_end().ends_with("=") { at = if c == '"' { .Double } else { .Single }; opened = i + 1 }
+                        else if c == '>' { at = if tag_at(text, began) == "style" { .Style } else { .Text } }
+                    }
+                    .Double => if c == '"' { at = .Tag }
+                    .Single => if c == '\'' { at = .Tag }
+                    .Comment => if c == '>' && i >= began + 6 && text[0..i].ends_with("--") { at = .Text }
+                    .Style => if c == '<' && text[i..text.len()].starts_with("</style") { began = i; at = .Tag }
+                }
             }
         }
         .Filled(k) => {
             let name = names[k].clone()
-            if tag && !quote { fail std.meta.Refused { field: "", reason: "`$name` has to be in double quotes, or it could end the tag" } }
-            if (text.rfind("<style") ?? 0) > (text.rfind("</style") ?? 0) || text.starts_with("<style") && !text.contains("</style") { fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a style sheet" } }
-            if quote {
-                let a = attribute(text, opened)
-                let start = text[opened..text.len()].clone()
-                if a == "srcdoc" { fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a page in an attribute" } }
-                let goes = a == "href" || a.ends_with("action") || a == "data" || (a == "src" && text[(text.rfind("<") ?? 0)..text.len()].starts_with("<iframe"))
-                if goes && !start.contains("/") && !start.contains("#") && !start.contains("?") && !start.contains(":") { fail std.meta.Refused { field: "", reason: "`$name` can't begin an address, as that could be a script. Write how it begins, like `https://` or `#`" } }
+            match at {
+                .Text => ()
+                .Tag => fail std.meta.Refused { field: "", reason: "`$name` has to be in double quotes, or it could end the tag" }
+                .Single => fail std.meta.Refused { field: "", reason: "`$name` has to be in double quotes, and these are single ones" }
+                .Comment => fail std.meta.Refused { field: "", reason: "`$name` is in a comment, where nobody sees it" }
+                .Style => fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a style sheet" }
+                .Double => {
+                    let a = attribute(text, opened)
+                    let start = text[opened..text.len()].clone()
+                    let tag = tag_at(text, began)
+                    if a == "srcdoc" { fail std.meta.Refused { field: "", reason: "`$name` can't be filled into a page in an attribute" } }
+                    let goes = (a == "data" && tag == "object") || (a == "src" && (tag == "iframe" || tag == "embed"))
+                    for x in ADDRESSES { if a == x { goes = true } }
+                    if goes && !start.contains("/") && !start.contains("#") && !start.contains("?") && !start.contains(":") { fail std.meta.Refused { field: "", reason: "`$name` can't begin an address, as that could be a script. Write how it begins, like `https://` or `#`" } }
+                }
             }
             text.push("x")
         }
     } }
+}
+
+/// A word that is nowhere in the HTML, to stand for what will be filled in.
+fn stand_in(text: str) -> str {
+    let out = "word"
+    while text.contains(out) { out.push("x") }
+    out
 }
 
 /// One function of the service, as an expression that puts its pieces together.
@@ -106,8 +147,8 @@ fn written(s: std.meta.Schema, mut b: std.meta.Builder, op: std.meta.OpSig, kind
     let all = pieces(op.doc.trim(), names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
     places(all, names) catch { std.meta.Refused { reason, .. } => fail std.meta.Refused { field: here, reason } }
     // For the rules, whatever is filled in is some word.
-    let sample = ""
-    for p in all { match p { .Fixed(x) => sample.push(x), .Filled(k) => sample.push("word$k") } }
+    let (sample, some) = ("", stand_in(op.doc))
+    for p in all { match p { .Fixed(x) => sample.push(x), .Filled(k) => sample.push("$some$k") } }
     for f in rules.faults(sample, kind) { fail std.meta.Refused { field: here, reason: "${f.rule}: ${f.why}" } }
     let then = std.meta.declared_use(s, "markup.then")?
     let safe = std.meta.declared_use(s, "markup.safe")?

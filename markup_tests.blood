@@ -19,6 +19,8 @@ pub service Buttons {
     fn goes(where: str) -> str;
 }
 
+test "a word that stands for what is filled in is none of the words there" { assert stand_in("<p id=word0>") == "wordx" && stand_in("<p>") == "word" }
+
 test "what is filled in stays text, wherever it stands" {
     provide { Cows.Html(), Buttons.Html() } {
         let html = Cows.abducts("a <b>\"cow\"</b>")
@@ -37,6 +39,9 @@ test "nothing can be filled in where it could become something else" {
         ("<p class=$$a>", "double quotes"), ("<p class='$$a'>", "double quotes"), ("<$$a>", "double quotes")
         ("<a href=\"$$a\">x</a>", "address"), ("<a HREF = \"$$a\">x</a>", "address"), ("<a href=\"java$$a\">x</a>", "address"), ("<iframe src=\"$$a\">", "address"), ("<button formaction=\"$$a\">", "address")
         ("<iframe srcdoc=\"<p>$$a\">", "page in an attribute"), ("<style>$$a</style>", "style sheet"), ("<p>x</p><style>b{}</style><style>$$a</style>", "style sheet")
+        // Quotes that are none, and words that look like something else.
+        ("<p title='\"' class=$$a>", "double quotes"), ("<!-- \" --><p class=$$a>", "double quotes"), ("<p a\"b=$$a>", "double quotes"), ("<!-- $$a -->", "comment"), ("<!-- > \" $$a -->", "comment")
+        ("<p data-action=\"$$a\">x</p>", ""), ("<style-card>$$a</style-card>", ""), ("<p title=\"<style\">$$a</p>", ""), ("a < b $$a", ""), ("<style media=\"x\">b{}$$a", "style sheet"), ("<p title='x>'>$$a</p>", ""), ("<object data=\"$$a\">", "address")
         ("<p>$$b</p>", "no parameter `b`"), ("5 $$", "a dollar is")
     ] {
         let said = why_not(text, ["a"])
