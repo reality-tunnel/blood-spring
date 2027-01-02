@@ -37,7 +37,8 @@ pub fn Page.component(mut p: Page, selector: str, own: str, inside: (mut Page) -
 fn guest(p: Page, moves: str) -> str fails { Broken } {
     let (name, open) = start(p.title, "")
     if !name.contains("-") { fail Broken { why: "an element needs a title like `long-cat`, as that is its tag, and `${p.title}` has no hyphen" } }
-    "${walled(name, open, "", "$moves${p.css}", p.body)?}\n"
+    let said = "${open[0..open.len() - 1]}${spoken(p)}>"
+    "${walled(name, said, "", "$moves${p.css}", p.body)?}\n"
 }
 
 fn walled(name: str, open: str, own: str, css: str, body: str) -> str fails { Broken } {

@@ -7,9 +7,9 @@ const PACE: u64 = 5
 /// So many different reds, and how they look at rest and when the blood shoots in.
 const TONES: u64 = 5
 
-pub fn main() -> u8 { provide { std.sys.Host } { show() } }
+pub fn main() -> u8 { provide { std.sys.Host, std.tasks.PoolTasks, page.Picture(960, 440) } { show() } }
 
-fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.tasks.Tasks, page.Output } {
     try {
         let args = std.os.args()
         std.sys.Stdio.write_out(draw(dream.remember(std.sys.Fs.read_text(if args.len() > 0 { args[0] } else { "gpt/dream.txt" })?)?)?)?
@@ -17,11 +17,12 @@ fn show() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     } catch { _ => { std.sys.Stdio.eprintln("usage: hero gpt/dream.txt > assets/demo.svg"); 1 } }
 }
 
-fn draw(m: dream.Mind) -> str fails { page.Broken } {
+fn draw(m: dream.Mind) -> str needs { std.tasks.Tasks, page.Output } fails { page.Broken, spring.TooHard } {
     let end = m.letters.len()
     let b = gpt.Brain { shape: m.shape, p: m.p.clone(), end, css: "", names: "" }
     b.think()
-    page.image("A beating heart made of numbers. Under it, a GPT writes functions in Blood, letter by letter.", 960, 440, heart(m)) { p =>
+    let (svg, _) = page.write("A beating heart made of numbers. Under it, a GPT writes functions in Blood, letter by letter.") { p =>
+        p.draws(heart(m))
         p.css(m.alphabet())
         p.css(b.names)
         p.css(b.css)
@@ -37,6 +38,7 @@ fn draw(m: dream.Mind) -> str fails { page.Broken } {
             for _ in 0..m.shape.places { p.html("</b></i>") }
         }
     }?
+    svg
 }
 
 /// How much of the flush is there, `t` of the way through a beat: in with a jolt, twice, and out slowly.
