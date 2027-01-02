@@ -118,9 +118,11 @@ fn named(rules: str) -> Map<str, u64> fails { Broken } {
             out.insert(x.clone(), (out.get(x) ?? 0) + 1)
         }
     }
-    let fonts = rules.split("font-family:")
+    let fonts = rules.split("font-family")
     for i in 1..fonts.len() {
-        let x = fonts[i].split(";")[0].split("}")[0].trim().clone()
+        let said = fonts[i].split(";")[0].split("}")[0].trim()
+        if !said.starts_with(":") { continue }
+        let x = said[1..said.len()].trim().clone()
         let bare = unquoted(x)
         if bare == x && name_at(x, 0) != x { fail Broken { why: "the font `$x` needs quotes around its name" } }
         out.insert(bare, 1)
@@ -150,11 +152,11 @@ fn renamed(text: str, names: Map<str, u64>, tag: str, html: bool) -> str {
     while at < text.len() {
         let c = text.byte(at)
         if html && c == '<' { within = true } else if html && c == '>' { within = false }
-        if within && html && text[at..text.len()].starts_with(" style=\"") {
+        if within && html && (text[at..text.len()].starts_with(" style=\"") || text[at..text.len()].starts_with(" style='")) {
             // What is in there is a style sheet too.
             let start = at + 8
             let end = start
-            while end < text.len() && text.byte(end) != '"' { end += 1 }
+            while end < text.len() && text.byte(end) != text.byte(at + 7) { end += 1 }
             out.push(text[from..start])
             out.push(renamed(text[start..end], names, tag, false))
             at = end
@@ -175,7 +177,9 @@ fn renamed(text: str, names: Map<str, u64>, tag: str, html: bool) -> str {
             }
             // `.letters` and `#letters` are something else.
             let other = at > 0 && (text.byte(at - 1) == '.' || text.byte(at - 1) == '#')
-            let ours = names.contains(name) && if name.starts_with("--") { !other } else { !html && !other && means_one(if what == "" { text[since..at].clone() } else { what.clone() }) }
+            // In a tag a number is only meant where it is used, and not in an `id` that looks like it.
+            let used = !html || text[0..at].ends_with("var(") || text[0..at].ends_with("style=")
+            let ours = names.contains(name) && if name.starts_with("--") { !other && used } else { !html && !other && means_one(if what == "" { text[since..at].clone() } else { what.clone() }) }
             if ours {
                 out.push(text[from..at])
                 out.push(if name.starts_with("--") { "--$tag-${name[2..name.len()]}" } else { "$tag-$name" })

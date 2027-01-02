@@ -72,3 +72,8 @@ test "nothing in an element can look from the root of the page" {
         assert whats_wrong({ p => p.css("/* :root */p::after{content:\":root\"}") }, "long-cat") == ""
     }
 }
+
+test "in a tag only what is used gets a new name, and not what looks like it" {
+    let names = named("@property --n{syntax:'*'}@font-face{font-family : Demo;src:url(a)}")?
+    assert renamed("<p id='--n' style='--n:1;font-family:Demo'><path fill=\"var(--n)\"/><b style=--n:2>--n</b>", names, "x-y", true) == "<p id='--n' style='--x-y-n:1;font-family:x-y-Demo'><path fill=\"var(--x-y-n)\"/><b style=--x-y-n:2>--n</b>"
+}

@@ -51,12 +51,15 @@ fn Look.of(page: str) -> Look fails { html.ParseError } {
         let tag = l.tag(i)
         let shadow = tag == "template" && l.tree.has_attr(i, "shadowrootmode")
         if shadow { l.wall[l.up[i]] = i }
-        let gone = l.tree.has_attr(i, "inert") || (l.tree.has_attr(i, "hidden") && l.attr(i, "hidden") != "until-found") || l.attr(i, "style").replace(" ", "").contains("display:none") || (tag == "template" && !shadow)
+        let gone = l.tree.has_attr(i, "inert") || (l.tree.has_attr(i, "hidden") && l.attr(i, "hidden") != "until-found") || undrawn(l.attr(i, "style")) || (tag == "template" && !shadow)
         if gone { l.seen[i] = .None } else if l.seen[i] == .All && l.attr(i, "aria-hidden") == "true" { l.seen[i] = .Eyes }
         for k in l.tree.children(i) { l.up[k] = i; l.root[k] = if shadow { i } else { l.root[i] }; l.seen[k] = l.seen[i] }
         let id = l.attr(i, "id")
         if id != "" && !l.ids.contains("${l.root[i]} $id") { l.ids.insert("${l.root[i]} $id", i) }
     }
+    // What a slot has of its own is gone once something is put into it.
+    for i in 0..n { if l.tag(i) == "slot" && l.root[i] != 0 { let given = l.inside(i); if given.len() > 0 && l.up[given[0]] != i { for k in l.tree.children(i) { l.seen[k] = .None } } } }
+    for i in 1..n { if l.seen[l.up[i]] == .None { l.seen[i] = .None } }
     l
 }
 
@@ -82,7 +85,7 @@ fn Look.told(l: Look, i: u64) -> str {
 
 fn Look.told_plainly(l: Look, i: u64) -> str {
     let x = l.attr(i, "aria-label")
-    if x == "" && among(l.tag(i), ["img", "area", "input"]) { x = l.attr(i, "alt") }
+    if x == "" && (among(l.tag(i), ["img", "area"]) || l.tag(i) == "input" && std.text.ascii_lower_str(l.attr(i, "type")) == "image") { x = l.attr(i, "alt") }
     if x == "" { x = l.attr(i, "title") }
     x
 }
@@ -162,7 +165,7 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
     for i in 0..n {
         if l.tag(i) == "label" && l.name(i) != "" {
             let to = l.attr(i, "for")
-            if to == "" { labelled[i] = true } else if l.find(i, to) is .Some(k) { labelled[k] = true }
+            if to == "" { labelled[i] = true } else if l.find(i, to) is .Some(k) { if among(l.tag(k), ["input", "select", "textarea", "button"]) { labelled[k] = true } }
         }
     }
     for i in 1..n { let u = l.up[i]; if labelled[u] && l.tag(i) != "template" && !(l.tag(u) != "label" && among(l.tag(u), PRESSED)) { labelled[i] = true } }
@@ -208,6 +211,28 @@ pub fn faults(page: str, kind: Kind) -> Vec<Fault> {
     out
 }
 
+/// Whether a style of its own hides it.
+fn undrawn(style: str) -> bool {
+    for part in std.text.ascii_lower_str(style).split(";") { let sides = part.split(":"); if sides.len() == 2 && sides[0].trim() == "display" && sides[1].trim().starts_with("none") { return true } }
+    false
+}
+
+/// `#8594;` or `#x2192;`, for a letter that XML can have.
+fn numbered(x: str) -> bool {
+    if !x.starts_with("#") || !x.contains(";") { return false }
+    let digits = x.split(";")[0].replace("#", "")
+    let n: u64 = 0
+    let base: u64 = if digits.starts_with("x") { 16 } else { 10 }
+    if base == 16 { digits = digits[1..digits.len()].clone() }
+    if digits == "" || digits.len() > 7 { return false }
+    for c in std.bytes.of_str(std.text.ascii_lower_str(digits)) {
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else { 99 }
+        if d >= base { return false }
+        n = n * base + d
+    }
+    n == 9 || n == 10 || n == 13 || (n >= 32 && n < 55296) || (n >= 57344 && n < 65534) || (n >= 65536 && n < 1114112)
+}
+
 /// Whether nobody can make the page twice as large.
 fn fixed(viewport: str) -> bool {
     for part in std.text.ascii_lower_str(viewport).replace(" ", "").split(",") {
@@ -238,7 +263,7 @@ fn sloppy(page: str) -> str {
                     let text = std.text.from_utf8_lossy(token.content(s.buffer()))
                     let parts = text.split("&")
                     for i in 1..parts.len() {
-                        let known = parts[i].starts_with("#")
+                        let known = numbered(parts[i])
                         for x in ["amp;", "lt;", "gt;", "quot;", "apos;"] { if parts[i].starts_with(x) { known = true } }
                         if !known { return "a picture is XML, which doesn't know `&${parts[i].split(";")[0]}`. Write the letter itself, and `&amp;` for an and" }
                     }
